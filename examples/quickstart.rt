@@ -1,10 +1,17 @@
-use timezones::{Transition, to_local};
+use timezones::{Choice, DateTime, Zone};
 
 fn main() {
-    // Moving the clock back half an hour repeats a local time.
-    let changes = [Transition { at: 7200, offset: 1800 }];
-    let earlier = to_local(5400, 3600, &changes).unwrap();
-    let later = to_local(7200, 3600, &changes).unwrap();
-    println!("{} with offset {}", earlier.seconds, earlier.offset);
-    println!("{} with offset {}", later.seconds, later.offset);
+    let paris = Zone::named("Europe/Paris").unwrap();
+
+    // A UTC second to what a clock in Paris shows.
+    let utc = 1782907200;
+    let kind = paris.kind_at(utc);
+    let local = DateTime::at(paris.to_local(utc).unwrap());
+    println!("{} {}", local.to_text(), kind.name);
+
+    // The clocks went from 02:00 to 03:00 on 29 March 2026, so nobody saw 02:30.
+    let skipped = DateTime::new(2026, 3, 29, 2, 30, 0).unwrap().seconds().unwrap();
+    println!("{:?}", paris.to_utc(skipped, Choice::Only));
+    let moved = paris.to_utc(skipped, Choice::Earliest).unwrap();
+    println!("{}", DateTime::at(paris.to_local(moved).unwrap()).to_text());
 }

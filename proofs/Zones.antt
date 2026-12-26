@@ -1,0 +1,247 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Zones {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌, ◌<◌
+from Rattle.core.specs.Traits.Clone use all_equal
+from Rattle.timezones.crate.needs use zone-Zone-impl-Clone-clone-invariant_of-result-goal, zone-impl-Zone-instants-returns-clause-exact-goal, zone-impl-Zone-instants-returns-clause-ordered-goal, zone-started-loop-low-init-goal, zone-started-loop-low-preserved-goal
+from Rattle.timezones.specs use IsInstant, In, explicit_kind, instants, kind_after, kind_at, kind_number, offset_at, offsets_of, rule_kind, rule_offsets,
+    falling_after, in_word, insert, instants_by, is_falling, is_in, is_rising, kind_offsets, ordered_after, rising_after, started
+from Rattle.timezones.types use rule-Kind, rule-Rule, zone-Change, zone-Zone
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIntegers.Integer use eqb_ℤ, leb_ℤ, ltb_ℤ, ℤ, ◌+ℤ◌, ◌-ℤ◌
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use ◌↔◌
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- ---- The binary search
+
+-- In an ordered list every later change is after the first.
+later-than : (last utc : ℤ) (changes : List zone-Change) (at : ℕ) (change : zone-Change)
+  → ordered_after (Some last) changes ≡ true → get_elem? changes at ≡ Some change → ltb_ℤ last change.at ≡ true
+later-than last utc [] at change ordered is = grind only is
+later-than last utc (x ∷ rest) zero change ordered is = grind only (ordered, is)
+later-than last utc (x ∷ rest) (suc at) change ordered is =
+  let after = later-than x.at utc rest at change (grind only ordered) is in grind only (ordered, after)
+
+pub has-started : (last : Option ℤ) (utc : ℤ) (changes : List zone-Change) (at : ℕ) (change : zone-Change)
+  → ordered_after last changes ≡ true → get_elem? changes at ≡ Some change → leb_ℤ change.at utc ≡ true → at + 1 ≤ started utc changes
+has-started last utc [] at change ordered is past = grind only is
+has-started last utc (x ∷ rest) zero change ordered is past = grind only (is, past)
+has-started last utc (x ∷ rest) (suc at) change ordered is past =
+  let first = later-than x.at utc rest at change (grind only ordered) is in
+  let others = has-started (Some x.at) utc rest at change (grind only ordered) is past in
+  grind only (first, others, past)
+
+pub not-started : (utc : ℤ) (changes : List zone-Change) (at : ℕ) (change : zone-Change)
+  → get_elem? changes at ≡ Some change → ltb_ℤ utc change.at ≡ true → started utc changes ≤ at
+not-started utc [] at change is future = grind only is
+not-started utc (x ∷ rest) zero change is future = grind only (is, future)
+not-started utc (x ∷ rest) (suc at) change is future =
+  let others = not-started utc rest at change is future in grind only others
+
+pub started-fits : (utc : ℤ) (changes : List zone-Change) → started utc changes ≤ length changes
+started-fits utc [] = grind
+started-fits utc (x ∷ rest) = let others = started-fits utc rest in grind only others
+
+-- ---- The offsets of a zone
+
+pub insert-has : (offset : ℤ) (offsets : List ℤ) → is_in offset (insert offset offsets) ≡ true
+insert-has offset [] = grind
+insert-has offset (x ∷ rest) = let others = insert-has offset rest in grind only others
+
+pub insert-keeps : (it offset : ℤ) (offsets : List ℤ) → is_in it offsets ≡ true → is_in it (insert offset offsets) ≡ true
+insert-keeps it offset [] is = grind only is
+insert-keeps it offset (x ∷ rest) is = decide (insert-keeps it offset rest) (eqb_ℤ it x) refl
+  where
+    decide : (is_in it rest ≡ true → is_in it (insert offset rest) ≡ true) → (same : Bool) → eqb_ℤ it x ≡ same → is_in it (insert offset (x ∷ rest)) ≡ true
+    decide _ true here = grind only here
+    decide keeps false other = let others = keeps (grind only (is, other)) in grind only (others, is, other)
+
+insert-after : (bound offset : ℤ) (offsets : List ℤ)
+  → falling_after bound offsets ≡ true → ltb_ℤ offset bound ≡ true → falling_after bound (insert offset offsets) ≡ true
+insert-after bound offset [] falls less = grind only less
+insert-after bound offset (x ∷ rest) falls less = decide (insert-after x offset rest) (leb_ℤ x offset) refl
+  where
+    decide : (falling_after x rest ≡ true → ltb_ℤ offset x ≡ true → falling_after x (insert offset rest) ≡ true) → (is : Bool) → leb_ℤ x offset ≡ is → falling_after bound (insert offset (x ∷ rest)) ≡ true
+    decide _ true here = grind only (here, falls, less)
+    decide deeper false there = let others = deeper (grind only falls) (grind only there) in grind only (others, there, falls)
+
+pub insert-falls : (offset : ℤ) (offsets : List ℤ) → is_falling offsets ≡ true → is_falling (insert offset offsets) ≡ true
+insert-falls offset [] falls = grind
+insert-falls offset (x ∷ rest) falls = decide (leb_ℤ x offset) refl
+  where
+    decide : (is : Bool) → leb_ℤ x offset ≡ is → is_falling (insert offset (x ∷ rest)) ≡ true
+    decide true here = grind only (here, falls)
+    decide false there = let others = insert-after x offset rest (grind only falls) (grind only there) in grind only (others, there)
+
+pub kinds-keep : (it : ℤ) (kinds : List rule-Kind) (offsets : List ℤ) → is_in it offsets ≡ true → is_in it (kind_offsets kinds offsets) ≡ true
+kinds-keep it [] offsets is = is
+kinds-keep it (kind ∷ rest) offsets is = kinds-keep it rest (insert kind.offset offsets) (insert-keeps it kind.offset offsets is)
+
+pub kinds-have : (kinds : List rule-Kind) (offsets : List ℤ) (at : ℕ) (kind : rule-Kind)
+  → get_elem? kinds at ≡ Some kind → is_in kind.offset (kind_offsets kinds offsets) ≡ true
+kinds-have [] offsets at kind is = grind only is
+kinds-have (x ∷ rest) offsets zero kind is =
+  let first = kinds-keep x.offset rest (insert x.offset offsets) (insert-has x.offset offsets) in grind only (first, is)
+kinds-have (x ∷ rest) offsets (suc at) kind is = kinds-have rest (insert x.offset offsets) at kind is
+
+pub kinds-fall : (kinds : List rule-Kind) (offsets : List ℤ) → is_falling offsets ≡ true → is_falling (kind_offsets kinds offsets) ≡ true
+kinds-fall [] offsets falls = falls
+kinds-fall (kind ∷ rest) offsets falls = kinds-fall rest (insert kind.offset offsets) (insert-falls kind.offset offsets falls)
+
+-- ---- The instants of a reading
+
+in-both : (it : ℤ) (left right : List ℤ) → is_in it (left ++ right) ≡ (is_in it left || is_in it right)
+in-both it [] right = grind
+in-both it (x ∷ rest) right = let others = in-both it rest right in grind only others
+
+-- A second is found exactly if its own offset is one of these and gives the reading.
+pub found-exactly : (offset_of : ℤ → ℤ) (local utc : ℤ) (offsets : List ℤ)
+  → is_in utc (instants_by offset_of local offsets) ≡ (in_word utc && is_in (offset_of utc) offsets && eqb_ℤ (utc +ℤ offset_of utc) local)
+found-exactly offset_of local utc [] = grind
+found-exactly offset_of local utc (offset ∷ rest) = decide (found-exactly offset_of local utc rest) (eqb_ℤ utc (local -ℤ offset)) refl
+  where
+    split : is_in utc (instants_by offset_of local (offset ∷ rest)) ≡ (is_in utc (instants_by offset_of local (offset ∷ [])) || is_in utc (instants_by offset_of local rest))
+    split = let parts = in-both utc (instants_by offset_of local (offset ∷ [])) (instants_by offset_of local rest) in grind only parts
+    decide : is_in utc (instants_by offset_of local rest) ≡ (in_word utc && is_in (offset_of utc) rest && eqb_ℤ (utc +ℤ offset_of utc) local)
+      → (same : Bool) → eqb_ℤ utc (local -ℤ offset) ≡ same
+      → is_in utc (instants_by offset_of local (offset ∷ rest)) ≡ (in_word utc && is_in (offset_of utc) (offset ∷ rest) && eqb_ℤ (utc +ℤ offset_of utc) local)
+    decide others true here = grind only (here, others, split)
+    decide others false there = grind only (there, others, split)
+
+sooner-bound : (low high : ℤ) (items : List ℤ) → rising_after high items ≡ true → ltb_ℤ low high ≡ true → rising_after low items ≡ true
+sooner-bound low high [] rises less = refl
+sooner-bound low high (x ∷ rest) rises less = grind only (rises, less)
+
+rises-after : (offset_of : ℤ → ℤ) (local bound : ℤ) (offsets : List ℤ)
+  → falling_after bound offsets ≡ true → rising_after (local -ℤ bound) (instants_by offset_of local offsets) ≡ true
+rises-after offset_of local bound [] falls = refl
+rises-after offset_of local bound (offset ∷ rest) falls =
+  let others = rises-after offset_of local offset rest (grind only falls) in
+  let less : ltb_ℤ (local -ℤ bound) (local -ℤ offset) ≡ true = grind only falls in
+  let wider = sooner-bound (local -ℤ bound) (local -ℤ offset) (instants_by offset_of local rest) others less in
+  grind only (others, less, wider)
+
+pub instants-rise : (offset_of : ℤ → ℤ) (local : ℤ) (offsets : List ℤ)
+  → is_falling offsets ≡ true → is_rising (instants_by offset_of local offsets) ≡ true
+instants-rise offset_of local [] falls = refl
+instants-rise offset_of local (offset ∷ rest) falls =
+  let others = rises-after offset_of local offset rest (grind only falls) in
+  let alone = unbounded (local -ℤ offset) (instants_by offset_of local rest) others in
+  grind only (others, alone)
+  where
+    unbounded : (low : ℤ) (items : List ℤ) → rising_after low items ≡ true → is_rising items ≡ true
+    unbounded low [] rises = refl
+    unbounded low (x ∷ more) rises = grind only rises
+
+pub zone-started-loop-low-init : zone-started-loop-low-init-goal {𝓁}
+zone-started-loop-low-init known = let fits = started-fits known.args.utc known.args.changes.now in grind (auto, fits)
+
+pub zone-started-loop-low-preserved : zone-started-loop-low-preserved-goal {𝓁}
+zone-started-loop-low-preserved known =
+  let change = known.element-changes.value in
+  let up = has-started None known.args.utc known.args.changes.now known.middle.result change known.requires.ordered known.element-changes.is in
+  let down = not-started known.args.utc known.args.changes.now known.middle.result change known.element-changes.is in
+  grind (auto, up, down)
+
+-- ---- Every offset is in the list
+
+rule-keeps : (it : ℤ) (rule : Option rule-Rule) (offsets : List ℤ) → is_in it offsets ≡ true → is_in it (rule_offsets rule offsets) ≡ true
+rule-keeps it None offsets is = is
+rule-keeps it (Some rule) offsets is =
+  let one = insert-keeps it rule.standard.offset offsets is in
+  elim rule.daylight as (λ summer. is_in it (rule_offsets (Some (record { standard = rule.standard; daylight = summer })) offsets) ≡ true) [
+      None ↦ one
+    | Some summer ↦ insert-keeps it summer.kind.offset (insert rule.standard.offset offsets) one ]
+
+rule-has : (rule : rule-Rule) (offsets : List ℤ) (utc : ℤ) → is_in (rule_kind rule utc).offset (rule_offsets (Some rule) offsets) ≡ true
+rule-has rule offsets utc =
+  let standard = insert-has rule.standard.offset offsets in
+  elim rule.daylight as (λ summer. (let it : rule-Rule = record { standard = rule.standard; daylight = summer } in is_in (rule_kind it utc).offset (rule_offsets (Some it) offsets) ≡ true)) [
+      None ↦ standard
+    | Some summer ↦
+        (let kept = insert-keeps rule.standard.offset summer.kind.offset (insert rule.standard.offset offsets) standard in
+         let added = insert-has summer.kind.offset (insert rule.standard.offset offsets) in
+         grind only (kept, added)) ]
+
+first-in : (first : rule-Kind) (kinds : List rule-Kind) (rule : Option rule-Rule) → is_in first.offset (offsets_of first kinds rule) ≡ true
+first-in first kinds rule =
+  rule-keeps first.offset rule (kind_offsets kinds (insert first.offset [])) (kinds-keep first.offset kinds (insert first.offset []) (insert-has first.offset []))
+
+number-in : (zone : zone-Zone) (number : ℕ) → is_in (kind_number zone number).offset (offsets_of zone.first zone.kinds zone.rule) ≡ true
+number-in zone number = decide (get_elem? zone.kinds number) refl
+  where
+    decide : (found : Option rule-Kind) → get_elem? zone.kinds number ≡ found
+      → is_in (kind_number zone number).offset (offsets_of zone.first zone.kinds zone.rule) ≡ true
+    decide None is = let first = first-in zone.first zone.kinds zone.rule in grind only (is, first)
+    decide (Some kind) is =
+      let there = rule-keeps kind.offset zone.rule (kind_offsets zone.kinds (insert zone.first.offset [])) (kinds-have zone.kinds (insert zone.first.offset []) number kind is) in
+      grind only (is, there)
+
+explicit-in : (zone : zone-Zone) (count : ℕ) → is_in (kind_after zone count).offset (offsets_of zone.first zone.kinds zone.rule) ≡ true
+explicit-in zone zero = first-in zone.first zone.kinds zone.rule
+explicit-in zone (suc before) = decide (get_elem? zone.changes before) refl
+  where
+    decide : (found : Option zone-Change) → get_elem? zone.changes before ≡ found
+      → is_in (kind_after zone (suc before)).offset (offsets_of zone.first zone.kinds zone.rule) ≡ true
+    decide None is = let first = first-in zone.first zone.kinds zone.rule in grind only (is, first)
+    decide (Some change) is = let there = number-in zone change.kind in grind only (is, there)
+
+pub offset-in : (zone : zone-Zone) (utc : ℤ) → is_in (offset_at zone utc) (offsets_of zone.first zone.kinds zone.rule) ≡ true
+offset-in zone utc = decide zone.rule refl
+  where
+    decide : (found : Option rule-Rule) → zone.rule ≡ found → is_in (offset_at zone utc) (offsets_of zone.first zone.kinds zone.rule) ≡ true
+    decide None is = let there = explicit-in zone (started utc zone.changes) in grind only (is, there)
+    decide (Some rule) is =
+      let there = explicit-in zone (started utc zone.changes) in
+      let by-rule = rule-has rule (kind_offsets zone.kinds (insert zone.first.offset [])) utc in
+      grind only (is, there, by-rule)
+
+pub offsets-fall : (first : rule-Kind) (kinds : List rule-Kind) (rule : Option rule-Rule) → is_falling (offsets_of first kinds rule) ≡ true
+offsets-fall first kinds rule = after rule
+  where
+    before : is_falling (kind_offsets kinds (insert first.offset [])) ≡ true
+    before = kinds-fall kinds (insert first.offset []) refl
+    after : (it : Option rule-Rule) → is_falling (offsets_of first kinds it) ≡ true
+    after None = before
+    after (Some it) =
+      let one = insert-falls it.standard.offset (kind_offsets kinds (insert first.offset [])) before in
+      elim it.daylight as (λ summer. is_falling (rule_offsets (Some (record { standard = it.standard; daylight = summer })) (kind_offsets kinds (insert first.offset []))) ≡ true) [
+          None ↦ one
+        | Some summer ↦ insert-falls summer.kind.offset (insert it.standard.offset (kind_offsets kinds (insert first.offset []))) one ]
+
+exact-both : (fits : Bool) (shown local : ℤ) (found : Bool) → found ≡ (fits && eqb_ℤ shown local) → ((fits ≡ true) × (shown ≡ local)) ↔ (found ≡ true)
+exact-both fits shown local found is = (λ (one, two). grind only (is, one, two), λ there. (grind only (is, there), grind only (is, there)))
+
+pub zone-impl-Zone-instants-returns-clause-ordered : zone-impl-Zone-instants-returns-clause-ordered-goal {𝓁}
+zone-impl-Zone-instants-returns-clause-ordered known =
+  let zone = known.args.self.now in
+  let falls = offsets-fall zone.first zone.kinds zone.rule in
+  let every = known.ranges.self-invariant.every in
+  let rises = instants-rise (offset_at zone) known.args.local zone.offsets (grind only (falls, every)) in
+  let is : known.loop-offset.output ≡ instants zone known.args.local zone.offsets = grind (auto, append-nil) in
+  subst (λ it. is_rising it ≡ true) (sym is) rises
+
+pub zone-impl-Zone-instants-returns-clause-exact : zone-impl-Zone-instants-returns-clause-exact-goal {𝓁}
+zone-impl-Zone-instants-returns-clause-exact known utc =
+  let zone = known.args.self.now in
+  let there = offset-in zone utc in
+  let every = known.ranges.self-invariant.every in
+  let exactly = found-exactly (offset_at zone) known.args.local utc zone.offsets in
+  let same : is_in utc (instants zone known.args.local zone.offsets) ≡ (in_word utc && eqb_ℤ (utc +ℤ offset_at zone utc) known.args.local) = grind only (there, every, exactly) in
+  let is : known.loop-offset.output ≡ instants zone known.args.local zone.offsets = grind (auto, append-nil) in
+  let here : is_in utc known.loop-offset.output ≡ (in_word utc && eqb_ℤ (utc +ℤ offset_at zone utc) known.args.local) = subst (λ it. is_in utc it ≡ (in_word utc && eqb_ℤ (utc +ℤ offset_at zone utc) known.args.local)) (sym is) same in
+  exact-both (in_word utc) (utc +ℤ offset_at zone utc) known.args.local (is_in utc known.loop-offset.output) here
+
+pub zone-Zone-impl-Clone-clone-invariant_of-result : zone-Zone-impl-Clone-clone-invariant_of-result-goal {𝓁}
+zone-Zone-impl-Clone-clone-invariant_of-result known =
+  let zone = known.args.self.now in
+  let first : known.clone.result ≡ zone.first = grind (auto, known.clone.ensures.value) in
+  let kinds : known.clone-2.result ≡ zone.kinds = all_equal (λ a b parts. grind (auto, parts)) zone.kinds known.clone-2.result known.clone-2.ensures.value in
+  let changes : known.clone-3.result ≡ zone.changes = all_equal (λ a b parts. grind (auto, parts)) zone.changes known.clone-3.result known.clone-3.ensures.value in
+  let rule : known.clone-4.result ≡ zone.rule = grind (auto, known.clone-4.ensures.value) in
+  let offsets : known.clone-5.result ≡ zone.offsets = all_equal (λ a b parts. parts) zone.offsets known.clone-5.result known.clone-5.ensures.value in
+  let old = known.ranges.self-invariant in
+  grind only (first, kinds, changes, rule, offsets, old)

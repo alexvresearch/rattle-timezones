@@ -1,0 +1,281 @@
+//! Time zones: explicit changes, and a rule for the time after them.
+
+use crate::bytes::pick;
+use crate::rule::{Kind, Rule};
+
+ghost { from Prim.Native.Nat use ◌≤◌, ◌<◌ };
+ghost { from native.List use length, get_elem? };
+ghost { from RattleIntegers.Integer use ◌+ℤ◌, ◌≤ℤ◌, ◌<ℤ◌, ℤ };
+ghost { from std.Path use ◌≡◌ };
+ghost { from std.Bool use true };
+ghost { from std.Logic use ◌↔◌ };
+
+/// From this UTC second on, clocks show the kind of time with this number.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Change {
+    pub at: i64,
+    pub kind: usize,
+}
+
+/// A time zone: how far its clocks are ahead of UTC at any second.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct Zone {
+    first: Kind,
+    kinds: Vec<Kind>,
+    changes: Vec<Change>,
+    rule: Option<Rule>,
+    /// Every offset that the zone can have, from the largest to the smallest.
+    offsets: Vec<i32>,
+    ghost ordered: { specs.is_ordered changes ≡ true },
+    ghost every: { offsets ≡ specs.offsets_of first kinds rule },
+}
+
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum ZoneError {
+    /// There has to be at least one kind of time.
+    NoKind,
+    /// A change names a kind of time that isn't there.
+    UnknownKind,
+    /// Two changes are at the same second or out of order.
+    Unordered,
+}
+
+/// Which second to take if a clock shows a reading twice or skips it.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Choice {
+    /// Neither. Report an error.
+    Only,
+    /// The first one. A skipped reading moves forward by as much as the clock did.
+    Earliest,
+    /// The last one. A skipped reading moves back by as much as the clock did.
+    Latest,
+}
+
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum LocalError {
+    /// The clock skipped this reading.
+    Skipped,
+    /// The clock showed this reading more than once.
+    Repeated,
+    /// The second doesn't fit in an i64.
+    Range,
+}
+
+/// Whether each change is later than the one before it.
+fn is_ordered(changes: &[Change]) -> bool
+    ensures { result ≡ specs.is_ordered changes.now }
+{
+    let mut last = None;
+    for change in changes {
+        if let Some(before) = last {
+            if change.at <= before { return false; }
+        }
+        last = Some(change.at);
+    }
+    true
+}
+
+/// Whether each change has a kind of time that is there.
+fn has_kinds(changes: &[Change], kinds: usize) -> bool
+    ensures { result ≡ specs.has_kinds kinds changes.now }
+{
+    for change in changes {
+        if change.kind >= kinds { return false; }
+    }
+    true
+}
+
+/// How many changes have happened at a UTC second.
+fn started(changes: &[Change], utc: i64) -> usize
+    requires ordered { specs.is_ordered changes.now ≡ true }
+    ensures value { result ≡ specs.started utc changes.now }
+    ensures fits { result ≤ length changes.now }
+{
+    let mut low = 0usize;
+    let mut high = changes.len();
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if changes[middle].at <= utc { low = middle + 1; } else { high = middle; }
+    }
+    low
+}
+
+/// Put an offset in its place, unless it is there already.
+fn insert(offsets: &[i32], offset: i32) -> Vec<i32>
+    ensures { result ≡ specs.insert offset offsets.now }
+{
+    let mut output = Vec::with_capacity(offsets.len());
+    let mut is_in = false;
+    for other in offsets {
+        if !is_in && *other <= offset {
+            is_in = true;
+            if *other < offset { output.push(offset); }
+        }
+        output.push(*other);
+    }
+    if !is_in { output.push(offset); }
+    output
+}
+
+fn rule_offsets(rule: &Option<Rule>, offsets: Vec<i32>) -> Vec<i32>
+    ensures { result ≡ specs.rule_offsets rule.now offsets }
+{
+    match rule {
+        None => offsets,
+        Some(rule) => {
+            let offsets = insert(&offsets, rule.standard.offset);
+            match &rule.daylight {
+                None => offsets,
+                Some(daylight) => insert(&offsets, daylight.kind.offset),
+            }
+        }
+    }
+}
+
+fn offsets_of(first: &Kind, kinds: &[Kind], rule: &Option<Rule>) -> Vec<i32>
+    ensures { result ≡ specs.offsets_of first.now kinds.now rule.now }
+{
+    let mut offsets = insert(&[], first.offset);
+    for kind in kinds { offsets = insert(&offsets, kind.offset); }
+    rule_offsets(rule, offsets)
+}
+
+impl Zone {
+    /// A zone from kinds of time, changes in order, and a rule for the time from
+    /// the last change on. The first kind holds before every change. Without a
+    /// rule the last kind holds forever.
+    pub fn new(kinds: Vec<Kind>, changes: Vec<Change>, rule: Option<Rule>) -> Result<Zone, ZoneError>
+        ensures { result ≡ specs.zone_of kinds changes rule }
+    {
+        let first = match pick(&kinds, 0) { Some(first) => first.clone(), None => return Err(ZoneError::NoKind) };
+        if !has_kinds(&changes, kinds.len()) { return Err(ZoneError::UnknownKind); }
+        if !is_ordered(&changes) { return Err(ZoneError::Unordered); }
+        let offsets = offsets_of(&first, &kinds, &rule);
+        Ok(Zone { first, kinds, changes, rule, offsets })
+    }
+
+    /// A zone that follows a rule at all times.
+    pub fn from_rule(rule: Rule) -> Zone
+        ensures { result ≡ specs.zone_from_rule rule }
+    {
+        let first = rule.standard.clone();
+        let rule = Some(rule);
+        let offsets = offsets_of(&first, &[], &rule);
+        Zone { first, kinds: Vec::new(), changes: Vec::new(), rule, offsets }
+    }
+
+    /// A zone that never changes.
+    pub fn fixed(offset: i32, name: &str) -> Zone
+        ensures { result ≡ specs.zone_from_rule (specs.fixed offset name.now) }
+    {
+        Zone::from_rule(Rule { standard: Kind { offset, daylight: false, name: String::from(name) }, daylight: None })
+    }
+
+    /// The changes before the rule takes over.
+    pub fn changes(&self) -> &[Change]
+        ensures { result.now ≡ self.now.changes }
+    { &self.changes }
+
+    /// The rule from the last change on, if there is one.
+    pub fn rule(&self) -> Option<&Rule>
+        ensures { specs.seen result ≡ self.now.rule }
+    { self.rule.as_ref() }
+
+    /// Every offset that the zone can have, from the largest to the smallest.
+    pub fn offsets(&self) -> &[i32]
+        ensures { result.now ≡ self.now.offsets }
+    { &self.offsets }
+
+    fn kind(&self, number: usize) -> &Kind
+        ensures { result.now ≡ specs.kind_number self.now number }
+    {
+        match pick(&self.kinds, number) { Some(kind) => kind, None => &self.first }
+    }
+
+    /// The kind of time after this many changes.
+    fn kind_after(&self, count: usize) -> &Kind
+        ensures { result.now ≡ specs.kind_after self.now count }
+    {
+        if count == 0 { return &self.first; }
+        match pick(&self.changes, count - 1) { Some(change) => self.kind(change.kind), None => &self.first }
+    }
+
+    /// The offset, the abbreviation and whether it is daylight saving time at a UTC second.
+    pub fn kind_at(&self, utc: i64) -> &Kind
+        ensures { result.now ≡ specs.kind_at self.now utc }
+    {
+        let count = started(&self.changes, utc);
+        if count == self.changes.len() {
+            if let Some(rule) = &self.rule { return rule.kind_at(utc); }
+        }
+        self.kind_after(count)
+    }
+
+    /// Seconds ahead of UTC at a UTC second.
+    pub fn offset_at(&self, utc: i64) -> i32
+        ensures { result ≡ specs.offset_at self.now utc }
+    { self.kind_at(utc).offset }
+
+    /// What a clock shows at a UTC second, as seconds from 1970-01-01 00:00:00
+    /// on that clock. None if an i64 can't hold it.
+    pub fn to_local(&self, utc: i64) -> Option<i64>
+        ensures { result ≡ specs.in_i64 (utc +ℤ specs.offset_at self.now utc) }
+    { utc.checked_add(self.offset_at(utc) as i64) }
+
+    /// The first change after a UTC second. Only the abbreviation may differ.
+    pub fn next_change(&self, utc: i64) -> Option<i64>
+        ensures { result ≡ specs.next_change self.now utc }
+    {
+        let count = started(&self.changes, utc);
+        if let Some(change) = pick(&self.changes, count) { return Some(change.at); }
+        match &self.rule { Some(rule) => rule.next_change(utc), None => None }
+    }
+
+    /// Every UTC second at which a clock shows this reading, from the first to
+    /// the last. There is none if the clock skipped it, and usually one.
+    pub fn instants(&self, local: i64) -> Vec<i64>
+        ensures value { result ≡ specs.instants self.now local self.now.offsets }
+        ensures exact { (utc : ℤ) → specs.IsInstant self.now local utc ↔ specs.In utc result }
+        ensures ordered { specs.is_rising result ≡ true }
+    {
+        let mut output = Vec::new();
+        for offset in &self.offsets {
+            if let Some(utc) = local.checked_sub(*offset as i64) {
+                if self.offset_at(utc) == *offset { output.push(utc); }
+            }
+        }
+        output
+    }
+
+    /// The UTC second of a clock's reading.
+    pub fn to_utc(&self, local: i64, choice: Choice) -> Result<i64, LocalError>
+        ensures { result ≡ specs.to_utc self.now local choice }
+    {
+        let found = self.instants(local);
+        let Some(first) = pick(&found, 0) else { return self.skipped(local, choice); };
+        if found.len() == 1 { return Ok(*first); }
+        match choice {
+            Choice::Only => Err(LocalError::Repeated),
+            Choice::Earliest => Ok(*first),
+            Choice::Latest => match pick(&found, found.len() - 1) { Some(last) => Ok(*last), None => Ok(*first) },
+        }
+    }
+
+    /// Use the offset from the other side of the gap, so the reading moves out of it.
+    fn skipped(&self, local: i64, choice: Choice) -> Result<i64, LocalError>
+        ensures { result ≡ specs.skipped self.now local choice }
+    {
+        let largest = match pick(&self.offsets, 0) { Some(offset) => *offset, None => 0 };
+        let Some(before) = local.checked_sub(largest as i64) else { return Err(LocalError::Range); };
+        let old = self.offset_at(before);
+        let Some(later) = local.checked_sub(old as i64) else { return Err(LocalError::Range); };
+        match choice {
+            Choice::Only => Err(LocalError::Skipped),
+            Choice::Earliest => Ok(later),
+            Choice::Latest => match local.checked_sub(self.offset_at(later) as i64) {
+                Some(utc) => Ok(utc),
+                None => Err(LocalError::Range),
+            },
+        }
+    }
+}

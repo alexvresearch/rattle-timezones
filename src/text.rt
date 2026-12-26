@@ -1,0 +1,232 @@
+//! Dates, times and offsets as text, in the form of ISO 8601 and RFC 3339.
+
+use crate::bytes::{after, before, byte_at, is_digit};
+use crate::calendar::DateTime;
+
+ghost { from Prim.Native.Nat use ◌+◌, ◌≤◌, ◌<◌ };
+ghost { from RattleGenerated.Prelude use Ok, Err, ⊤ };
+ghost { from std.List use ◌++◌ };
+ghost { from std.Path use ◌≡◌ };
+
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum TextError {
+    /// The text doesn't have the right form.
+    Form,
+    /// There is no such date, time or offset.
+    Value,
+    /// `-00:00` says that the offset isn't known.
+    Unknown,
+    /// Seconds since 1970 don't fit in an i64.
+    Range,
+}
+
+/// The number that decimal digits spell.
+fn digits(bytes: &[u8]) -> Result<u64, TextError>
+    ensures value { result ≡ specs.digits bytes.now }
+    ensures small { elim result [ Ok it ↦ it ≤ 999999999999 | Err _ ↦ ⊤ ] }
+{
+    if bytes.is_empty() { return Err(TextError::Form); }
+    let mut value = 0u64;
+    for byte in bytes {
+        if !is_digit(*byte) { return Err(TextError::Form); }
+        value = value * 10 + (*byte - b'0') as u64;
+        if value > 999_999_999_999 { return Err(TextError::Value); }
+    }
+    Ok(value)
+}
+
+/// Exactly two digits at a place.
+fn pair(bytes: &[u8], at: usize) -> Result<u8, TextError>
+    requires near { at ≤ 100 }
+    ensures value { result ≡ specs.pair bytes.now at }
+    ensures small { elim result [ Ok it ↦ it ≤ 99 | Err _ ↦ ⊤ ] }
+{
+    let tens = byte_at(bytes, at);
+    let units = byte_at(bytes, at + 1);
+    if !is_digit(tens) || !is_digit(units) { return Err(TextError::Form); }
+    Ok((tens - b'0') * 10 + (units - b'0'))
+}
+
+/// Four digits, or a sign and 5 to 12 digits.
+fn year(bytes: &[u8]) -> Result<i64, TextError>
+    ensures { result ≡ specs.year bytes.now }
+{
+    if bytes.len() == 4 { return Ok(digits(bytes)? as i64); }
+    let sign = byte_at(bytes, 0);
+    if bytes.len() < 6 || bytes.len() > 13 || (sign != b'+' && sign != b'-') { return Err(TextError::Form); }
+    let value = digits(after(bytes, 1))? as i64;
+    Ok(if sign == b'-' { -value } else { value })
+}
+
+/// `-MM-DDThh:mm:ss`, after the year.
+fn rest(bytes: &[u8], year: i64) -> Result<DateTime, TextError>
+    ensures { result ≡ specs.date_rest bytes.now year }
+{
+    if bytes.len() != 15 { return Err(TextError::Form); }
+    let middle = byte_at(bytes, 6);
+    if byte_at(bytes, 0) != b'-' || byte_at(bytes, 3) != b'-' || (middle != b'T' && middle != b' ')
+        || byte_at(bytes, 9) != b':' || byte_at(bytes, 12) != b':' { return Err(TextError::Form); }
+    let month = pair(bytes, 1)?;
+    let day = pair(bytes, 4)?;
+    let hour = pair(bytes, 7)?;
+    let minute = pair(bytes, 10)?;
+    let second = pair(bytes, 13)?;
+    DateTime::new(year, month, day, hour, minute, second).ok_or(TextError::Value)
+}
+
+fn date_time(bytes: &[u8]) -> Result<DateTime, TextError>
+    ensures { result ≡ specs.date_time bytes.now }
+{
+    if bytes.len() < 19 { return Err(TextError::Form); }
+    let size = bytes.len() - 15;
+    rest(after(bytes, size), year(before(bytes, size))?)
+}
+
+fn offset(bytes: &[u8]) -> Result<i32, TextError>
+    ensures value { result ≡ specs.offset bytes.now }
+{
+    let sign = byte_at(bytes, 0);
+    if bytes.len() == 1 && (sign == b'Z' || sign == b'z') { return Ok(0); }
+    if bytes.len() != 6 || (sign != b'+' && sign != b'-') || byte_at(bytes, 3) != b':' { return Err(TextError::Form); }
+    let hours = pair(bytes, 1)?;
+    let minutes = pair(bytes, 4)?;
+    if hours > 23 || minutes > 59 { return Err(TextError::Value); }
+    let seconds = hours as i32 * 3600 + minutes as i32 * 60;
+    if sign == b'+' { return Ok(seconds); }
+    if seconds == 0 { Err(TextError::Unknown) } else { Ok(-seconds) }
+}
+
+/// Read `Z`, `+hh:mm` or `-hh:mm` as seconds ahead of UTC.
+pub fn parse_offset(text: &str) -> Result<i32, TextError>
+    ensures { result ≡ specs.offset text.now }
+{
+    offset(text.as_bytes())
+}
+
+fn push_digit(text: &mut String, value: u64)
+    requires digit { value ≤ 9 }
+    ensures { text.new ≡ text.old ++ [ 48 + value ] }
+{
+    text.push((b'0' + value as u8) as char);
+}
+
+fn push_pair(text: &mut String, value: u64)
+    requires pair { value ≤ 99 }
+    ensures { text.new ≡ text.old ++ specs.two_digits value }
+{
+    push_digit(text, value / 10);
+    push_digit(text, value % 10);
+}
+
+/// `Z` for UTC, and otherwise `+hh:mm` or `-hh:mm`. None if the offset isn't a
+/// whole number of minutes, or is a day or more.
+pub fn offset_text(offset: i32) -> Option<String>
+    ensures { result ≡ specs.offset_text offset }
+{
+    let seconds = offset.unsigned_abs() as u64;
+    if seconds >= 86400 || seconds % 60 != 0 { return None; }
+    if seconds == 0 { return Some(String::from("Z")); }
+    let mut text = String::from(if offset < 0 { "-" } else { "+" });
+    push_pair(&mut text, seconds / 3600);
+    text.push(':');
+    push_pair(&mut text, seconds / 60 % 60);
+    Some(text)
+}
+
+/// A UTC second and the offset that a text gave for it.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Stamp {
+    pub utc: i64,
+    pub offset: i32,
+}
+
+/// How many bytes at the end are an offset.
+fn offset_size(bytes: &[u8]) -> usize
+    ensures value { result ≡ specs.offset_size bytes.now }
+    ensures small { result ≤ 6 }
+{
+    if bytes.is_empty() { return 6; }
+    let last = byte_at(bytes, bytes.len() - 1);
+    if last == b'Z' || last == b'z' { 1 } else { 6 }
+}
+
+impl Stamp {
+    /// Read a time with its offset, such as `2024-11-03T01:30:00-05:00`.
+    pub fn parse(text: &str) -> Result<Stamp, TextError>
+        ensures { result ≡ specs.parse_stamp text.now }
+    {
+        let bytes = text.as_bytes();
+        let size = offset_size(bytes);
+        if bytes.len() < size { return Err(TextError::Form); }
+        let reading = date_time(before(bytes, bytes.len() - size))?;
+        let offset = offset(after(bytes, bytes.len() - size))?;
+        let Some(local) = reading.seconds() else { return Err(TextError::Range); };
+        let Some(utc) = local.checked_sub(offset as i64) else { return Err(TextError::Range); };
+        Ok(Stamp { utc, offset })
+    }
+
+    /// The time on a clock with this offset, and the offset. None if the
+    /// offset has no text, or the time doesn't fit in an i64.
+    pub fn to_text(&self) -> Option<String>
+        ensures { specs.StampText self.now result }
+    {
+        let Some(offset) = offset_text(self.offset) else { return None; };
+        let Some(local) = self.utc.checked_add(self.offset as i64) else { return None; };
+        let mut text = DateTime::at(local).to_text();
+        text.push_str(offset.as_str());
+        Some(text)
+    }
+}
+
+/// Four digits, or a sign and at least five.
+fn push_year(text: &mut String, year: i64)
+    ensures { text.new ≡ text.old ++ specs.year_text year }
+{
+    if year >= 0 && year <= 9999 {
+        push_pair(text, year as u64 / 100);
+        push_pair(text, year as u64 % 100);
+        return;
+    }
+    text.push(if year < 0 { '-' } else { '+' });
+    let size = year.unsigned_abs();
+    if size < 10000 { text.push('0'); }
+    if size < 1000 { text.push('0'); }
+    if size < 100 { text.push('0'); }
+    if size < 10 { text.push('0'); }
+    text.push_str(size.to_string().as_str());
+}
+
+/// A character, and two digits.
+fn push_part(text: &mut String, mark: char, value: u8)
+    requires mark { mark < 128 }
+    requires pair { value ≤ 99 }
+    ensures { text.new ≡ text.old ++ specs.part_text mark value }
+{
+    text.push(mark);
+    push_pair(text, value as u64);
+}
+
+impl DateTime {
+    /// Read `YYYY-MM-DDThh:mm:ss`. A space can take the place of the T. Other
+    /// years need a sign and at least five digits.
+    pub fn parse(text: &str) -> Result<DateTime, TextError>
+        ensures { result ≡ specs.date_time text.now }
+    {
+        date_time(text.as_bytes())
+    }
+
+    /// The date and time as `YYYY-MM-DDThh:mm:ss`. A reading that isn't valid
+    /// shows each number modulo 100.
+    pub fn to_text(&self) -> String
+        ensures { result ≡ specs.date_text self.now }
+    {
+        let mut text = String::new();
+        push_year(&mut text, self.year);
+        push_part(&mut text, '-', self.month % 100);
+        push_part(&mut text, '-', self.day % 100);
+        push_part(&mut text, 'T', self.hour % 100);
+        push_part(&mut text, ':', self.minute % 100);
+        push_part(&mut text, ':', self.second % 100);
+        text
+    }
+}

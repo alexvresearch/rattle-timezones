@@ -1,0 +1,167 @@
+-- Time zones.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from Rattle.timezones.specs.Bytes use Text
+from Rattle.timezones.specs.Calendar use in_word
+from Rattle.timezones.specs.Rules use in_i64, rule_kind, rule_next
+from Rattle.timezones.types use rule-Kind, rule-Rule, zone-Change, zone-Choice, zone-LocalError, zone-Zone, zone-ZoneError
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIntegers.Integer use eqb_ℤ, leb_ℤ, ltb_ℤ, pos, ℤ, ◌+ℤ◌, ◌-ℤ◌
+from native.Bool use eqb, ltb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub is_after : Option ℤ → ℤ → Bool
+is_after None _ = true
+is_after (Some last) at = ltb_ℤ last at
+
+abbrev pub ordered_after : Option ℤ → List zone-Change → Bool
+ordered_after _ [] = true
+ordered_after last (change ∷ rest) = is_after last change.at && ordered_after (Some change.at) rest
+
+abbrev pub is_ordered : List zone-Change → Bool
+is_ordered = ordered_after None
+
+abbrev pub has_kinds : ℕ → List zone-Change → Bool
+has_kinds _ [] = true
+has_kinds kinds (change ∷ rest) = ltb change.kind kinds && has_kinds kinds rest
+
+-- How many changes at the start are at this second or before it.
+abbrev pub started : ℤ → List zone-Change → ℕ
+started _ [] = 0
+started utc (change ∷ rest) = cond (leb_ℤ change.at utc) (1 + started utc rest) 0
+
+-- Offsets go down, and each is there once.
+abbrev pub insert : ℤ → List ℤ → List ℤ
+insert offset [] = offset ∷ []
+insert offset (other ∷ rest) =
+  cond (leb_ℤ other offset) (cond (ltb_ℤ other offset) (offset ∷ other ∷ rest) (other ∷ rest)) (other ∷ insert offset rest)
+
+-- Every offset is less than the one before it.
+abbrev pub falling_after : ℤ → List ℤ → Bool
+falling_after _ [] = true
+falling_after last (next ∷ rest) = ltb_ℤ next last && falling_after next rest
+
+abbrev pub is_falling : List ℤ → Bool
+is_falling [] = true
+is_falling (first ∷ rest) = falling_after first rest
+
+abbrev pub rule_offsets : Option rule-Rule → List ℤ → List ℤ
+rule_offsets None offsets = offsets
+rule_offsets (Some rule) offsets = elim rule.daylight [
+    None ↦ insert rule.standard.offset offsets
+  | Some summer ↦ insert summer.kind.offset (insert rule.standard.offset offsets) ]
+
+abbrev pub kind_offsets : List rule-Kind → List ℤ → List ℤ
+kind_offsets [] offsets = offsets
+kind_offsets (kind ∷ rest) offsets = kind_offsets rest (insert kind.offset offsets)
+
+abbrev pub offsets_of : rule-Kind → List rule-Kind → Option rule-Rule → List ℤ
+offsets_of first kinds rule = rule_offsets rule (kind_offsets kinds (insert first.offset []))
+
+abbrev pub zone_with : rule-Kind → List rule-Kind → List zone-Change → Option rule-Rule → zone-Zone
+zone_with first kinds changes rule =
+  record { first = first; kinds = kinds; changes = changes; rule = rule; offsets = offsets_of first kinds rule }
+
+abbrev pub zone_of : List rule-Kind → List zone-Change → Option rule-Rule → Result zone-Zone zone-ZoneError
+zone_of [] _ _ = Err zone-ZoneError.NoKind
+zone_of (first ∷ rest) changes rule =
+  cond (has_kinds (length (first ∷ rest)) changes)
+    (cond (is_ordered changes) (Ok (zone_with first (first ∷ rest) changes rule)) (Err zone-ZoneError.Unordered))
+    (Err zone-ZoneError.UnknownKind)
+
+abbrev pub zone_from_rule : rule-Rule → zone-Zone
+zone_from_rule rule = zone_with rule.standard [] [] (Some rule)
+
+abbrev pub fixed : ℤ → Text → rule-Rule
+fixed offset name = record { standard = record { offset = offset; daylight = false; name = name }; daylight = None }
+
+abbrev pub kind_number : zone-Zone → ℕ → rule-Kind
+kind_number zone number = elim (get_elem? zone.kinds number) [ Some kind ↦ kind | None ↦ zone.first ]
+
+abbrev pub kind_after : zone-Zone → ℕ → rule-Kind
+kind_after zone count = cond (eqb count 0) zone.first
+  (elim (get_elem? zone.changes (count - 1)) [ Some change ↦ kind_number zone change.kind | None ↦ zone.first ])
+
+abbrev pub explicit_kind : zone-Zone → ℤ → rule-Kind
+explicit_kind zone utc = kind_after zone (started utc zone.changes)
+
+-- The rule holds once every change has happened.
+abbrev pub kind_at : zone-Zone → ℤ → rule-Kind
+kind_at zone utc = elim zone.rule [
+    None ↦ explicit_kind zone utc
+  | Some rule ↦ cond (eqb (started utc zone.changes) (length zone.changes)) (rule_kind rule utc) (explicit_kind zone utc) ]
+
+abbrev pub offset_at : zone-Zone → ℤ → ℤ
+offset_at zone utc = (kind_at zone utc).offset
+
+abbrev pub next_change : zone-Zone → ℤ → Option ℤ
+next_change zone utc = elim (get_elem? zone.changes (started utc zone.changes)) [
+    Some change ↦ Some change.at
+  | None ↦ elim zone.rule [ None ↦ None | Some rule ↦ rule_next rule utc ] ]
+
+-- ---- From a clock's reading to UTC
+
+-- At this UTC second, which an i64 can hold, a clock shows the reading.
+abbrev pub IsInstant : zone-Zone → ℤ → ℤ → Type 0
+IsInstant zone local utc = (in_word utc ≡ true) × (utc +ℤ offset_at zone utc ≡ local)
+
+abbrev pub is_in : ℤ → List ℤ → Bool
+is_in _ [] = false
+is_in it (x ∷ rest) = eqb_ℤ it x || is_in it rest
+
+abbrev pub In : ℤ → List ℤ → Type 0
+In it items = is_in it items ≡ true
+
+abbrev pub rising_after : ℤ → List ℤ → Bool
+rising_after _ [] = true
+rising_after last (next ∷ rest) = ltb_ℤ last next && rising_after next rest
+
+abbrev pub is_rising : List ℤ → Bool
+is_rising [] = true
+is_rising (first ∷ rest) = rising_after first rest
+
+-- The second that an offset would give, if the zone really has that offset then.
+abbrev pub instant_by : (ℤ → ℤ) → ℤ → ℤ → List ℤ
+instant_by offset_of local offset =
+  let utc = local -ℤ offset in
+  cond (in_word utc && eqb_ℤ (offset_of utc) offset) (utc ∷ []) []
+
+abbrev pub instants_by : (ℤ → ℤ) → ℤ → List ℤ → List ℤ
+instants_by _ _ [] = []
+instants_by offset_of local (offset ∷ rest) = instant_by offset_of local offset ++ instants_by offset_of local rest
+
+abbrev pub instants : zone-Zone → ℤ → List ℤ → List ℤ
+instants zone = instants_by (offset_at zone)
+
+abbrev pub first_or : ℤ → List ℤ → ℤ
+first_or other items = elim (get_elem? items 0) [ Some it ↦ it | None ↦ other ]
+
+abbrev pub last_or : ℤ → List ℤ → ℤ
+last_or other items = elim (get_elem? items (length items - 1)) [ Some it ↦ it | None ↦ other ]
+
+abbrev pub in_range : ℤ → Result ℤ zone-LocalError
+in_range utc = cond (in_word utc) (Ok utc) (Err zone-LocalError.Range)
+
+abbrev pub skipped_to : zone-Zone → ℤ → ℤ → zone-Choice → Result ℤ zone-LocalError
+skipped_to _ _ _ zone-Choice.Only = Err zone-LocalError.Skipped
+skipped_to _ _ later zone-Choice.Earliest = Ok later
+skipped_to zone local later zone-Choice.Latest = in_range (local -ℤ offset_at zone later)
+
+-- The offset before the gap is the one at the earliest second that the reading could mean.
+abbrev pub skipped : zone-Zone → ℤ → zone-Choice → Result ℤ zone-LocalError
+skipped zone local choice =
+  let before = local -ℤ first_or (pos 0) zone.offsets in
+  let later = local -ℤ offset_at zone before in
+  cond (in_word before && in_word later) (skipped_to zone local later choice) (Err zone-LocalError.Range)
+
+abbrev pub choose : zone-Choice → List ℤ → ℤ → Result ℤ zone-LocalError
+choose zone-Choice.Only _ _ = Err zone-LocalError.Repeated
+choose zone-Choice.Earliest _ first = Ok first
+choose zone-Choice.Latest found first = Ok (last_or first found)
+
+abbrev pub to_utc : zone-Zone → ℤ → zone-Choice → Result ℤ zone-LocalError
+to_utc zone local choice = elim (instants zone local zone.offsets) [
+    [] ↦ skipped zone local choice
+  | first ∷ rest ↦ cond (eqb (length rest) 0) (Ok first) (choose choice (first ∷ rest) first) ]

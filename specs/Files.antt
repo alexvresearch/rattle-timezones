@@ -1,0 +1,112 @@
+-- Time zone files.
+from Prim.Native.Nat use ℕ, zero, suc, ◌*◌, ◌+◌, ◌-◌
+from Rattle.core.specs.Text.Str use is_utf8
+from Rattle.timezones.specs.Bytes use Text, byte_at
+from Rattle.timezones.specs.Rules use parse_rule, then_ok
+from Rattle.timezones.specs.Zones use zone_of
+from Rattle.timezones.types use file-FileError, file-Header, rule-Kind, rule-Rule, rule-RuleError, zone-Change, zone-Zone, zone-ZoneError
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIntegers.Integer use pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length, take
+from std.Bool use Bool, cond, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub word : Text → ℕ → ℕ
+word bytes at =
+  byte_at bytes at * 16777216 + byte_at bytes (at + 1) * 65536 + byte_at bytes (at + 2) * 256 + byte_at bytes (at + 3)
+
+abbrev pub signed_word : Text → ℕ → ℤ
+signed_word bytes at = pos (word bytes at) -ℤ pos (cond (leb 2147483648 (word bytes at)) 4294967296 0)
+
+abbrev pub long : Text → ℕ → ℤ
+long bytes at = signed_word bytes at *ℤ pos 4294967296 +ℤ pos (word bytes (at + 4))
+
+-- The first four bytes are TZif.
+abbrev pub is_zone : Text → Bool
+is_zone bytes = eqb (byte_at bytes 0) 84 && eqb (byte_at bytes 1) 90 && eqb (byte_at bytes 2) 105 && eqb (byte_at bytes 3) 102
+
+abbrev pub header : Text → Result file-Header file-FileError
+header bytes = cond (is_zone bytes)
+  (cond (ltb (length bytes) 44) (Err file-FileError.Truncated) (Ok (record {
+    version = byte_at bytes 4; universal = word bytes 20; standard = word bytes 24; leaps = word bytes 28;
+    changes = word bytes 32; kinds = word bytes 36; names = word bytes 40 })))
+  (Err file-FileError.NotZone)
+
+abbrev pub size : file-Header → ℕ → ℕ
+size it width = it.changes * (width + 1) + it.kinds * 6 + it.names + it.leaps * (width + 4) + it.standard + it.universal
+
+abbrev pub end_of : ℕ → Text → Option ℕ
+end_of _ [] = None
+end_of count (byte ∷ rest) = cond (eqb byte 0) (Some count) (end_of (count + 1) rest)
+
+abbrev pub utf8 : Text → Result Text file-FileError
+utf8 bytes = cond (is_utf8 bytes) (Ok bytes) (Err file-FileError.Name)
+
+abbrev pub name_at : Text → ℕ → Result Text file-FileError
+name_at names at = elim (end_of 0 (drop at names)) [
+    None ↦ Err file-FileError.Name
+  | Some end ↦ utf8 (take end (drop at names)) ]
+
+abbrev pub kind_in : Text → Text → ℕ → Result rule-Kind file-FileError
+kind_in records names number = then_ok (name_at names (byte_at records (number * 6 + 5))) (λ text.
+  Ok (record { offset = signed_word records (number * 6); daylight = not (eqb (byte_at records (number * 6 + 4)) 0); name = text }))
+
+-- This many numbers, from the first on.
+abbrev pub count_from : ℕ → ℕ → List ℕ
+count_from _ zero = []
+count_from first (suc count) = first ∷ count_from (first + 1) count
+
+abbrev pub kinds_in : Text → Text → List ℕ → Result (List rule-Kind) file-FileError
+kinds_in _ _ [] = Ok []
+kinds_in records names (number ∷ rest) =
+  then_ok (kind_in records names number) (λ kind. then_ok (kinds_in records names rest) (λ others. Ok (kind ∷ others)))
+
+abbrev pub change_in : Text → ℕ → ℕ → ℕ → zone-Change
+change_in times width count number =
+  record { at = cond (eqb width 8) (long times (number * 8)) (signed_word times (number * 4)); kind = byte_at times (count * width + number) }
+
+abbrev pub changes_in : Text → ℕ → ℕ → List ℕ → List zone-Change
+changes_in _ _ _ [] = []
+changes_in times width count (number ∷ rest) = change_in times width count number ∷ changes_in times width count rest
+
+abbrev pub zone_error : Result zone-Zone zone-ZoneError → Result zone-Zone file-FileError
+zone_error (Ok zone) = Ok zone
+zone_error (Err error) = Err (file-FileError.Zone error)
+
+abbrev pub contents : Text → file-Header → ℕ → Option rule-Rule → Result zone-Zone file-FileError
+contents bytes it width rule =
+  let records = drop (it.changes * (width + 1)) bytes in
+  let names = take it.names (drop (it.kinds * 6) records) in
+  then_ok (kinds_in records names (count_from 0 it.kinds)) (λ kinds.
+    zone_error (zone_of kinds (changes_in bytes width it.changes (count_from 0 it.changes)) rule))
+
+abbrev pub block : Text → file-Header → ℕ → Option rule-Rule → Result zone-Zone file-FileError
+block bytes it width rule =
+  cond (eqb it.leaps 0)
+    (cond (eqb it.kinds 0 || ltb 256 it.kinds) (Err file-FileError.KindCount)
+      (cond (ltb (length bytes) (size it width)) (Err file-FileError.Truncated) (contents bytes it width rule)))
+    (Err file-FileError.LeapSeconds)
+
+abbrev pub some_rule : Result rule-Rule rule-RuleError → Result (Option rule-Rule) file-FileError
+some_rule (Ok rule) = Ok (Some rule)
+some_rule (Err _) = Err file-FileError.Rule
+
+abbrev pub rule_text : Text → Result (Option rule-Rule) file-FileError
+rule_text bytes = cond (is_utf8 bytes) (some_rule (parse_rule bytes)) (Err file-FileError.Rule)
+
+abbrev pub footer : Text → Result (Option rule-Rule) file-FileError
+footer bytes =
+  cond (leb 2 (length bytes) && eqb (byte_at bytes 0) 10 && eqb (byte_at bytes (length bytes - 1)) 10)
+    (cond (eqb (length bytes) 2) (Ok None) (rule_text (take (length bytes - 2) (drop 1 bytes))))
+    (Err file-FileError.Truncated)
+
+abbrev pub newer : Text → Result zone-Zone file-FileError
+newer bytes = then_ok (header bytes) (λ new.
+  let body = drop 44 bytes in
+  cond (ltb (length body) (size new 8)) (Err file-FileError.Truncated)
+    (then_ok (footer (drop (size new 8) body)) (λ rule. block body new 8 rule)))
+
+abbrev pub read_zone : Text → Result zone-Zone file-FileError
+read_zone bytes = then_ok (header bytes) (λ old.
+  cond (eqb old.version 0) (block (drop 44 bytes) old 4 None) (newer (drop (size old 4) (drop 44 bytes))))

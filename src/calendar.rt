@@ -1,0 +1,197 @@
+//! The Gregorian calendar, which repeats every 400 years.
+
+ghost { from Prim.Native.Nat use ◌+◌, ◌≤◌, ◌<◌ };
+ghost { from RattleIntegers.Integer use ◌-ℤ◌, pos };
+ghost { from std.Path use ◌≡◌ };
+ghost { from std.Bool use true };
+
+/// Days in 400 years.
+pub(crate) const CYCLE: u64 = 146097;
+
+/// Years count up from zero here, so that a u64 holds every year that an i64
+/// of seconds can reach. This is the number of year 1.
+const YEARS: i64 = 320_000_000_000;
+
+/// Days from the start of year number zero to 1970-01-01.
+const EPOCH: i64 = 116_877_600_719_162;
+
+/// A calendar date and a time of day, in no particular time zone.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct DateTime {
+    /// 1 BC is year 0, and 2 BC is year -1.
+    pub year: i64,
+    pub month: u8,
+    pub day: u8,
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
+}
+
+/// Whether a year has 366 days. Year number zero follows a year that 400 divides.
+pub(crate) fn is_leap(year: u64) -> bool
+    ensures { result ≡ specs.is_leap year }
+{
+    year % 4 == 3 && (year % 100 != 99 || year % 400 == 399)
+}
+
+/// Days before a year.
+pub(crate) fn year_start(year: u64) -> u64
+    requires near { year ≤ 1000000000000 }
+    ensures value { result ≡ specs.year_start year }
+    ensures near { result ≤ 366000000000000 }
+{
+    year * 365 + year / 4 + year / 400 - year / 100
+}
+
+/// The year that holds a day.
+pub(crate) fn year_at(day: u64) -> u64
+    requires near { day ≤ 300000000000000 }
+    ensures value { result ≡ specs.year_at day }
+    ensures near { result ≤ 830000000000 }
+    ensures starts { specs.year_start result ≤ day }
+    ensures ends { day < specs.year_start (result + 1) }
+{
+    let rest = day % CYCLE;
+    // The last day of a cycle belongs to its last century and year.
+    let centuries = (rest / 36524).min(3);
+    let left = rest - centuries * 36524;
+    let years = (left % 1461 / 365).min(3);
+    day / CYCLE * 400 + centuries * 100 + left / 1461 * 4 + years
+}
+
+/// Days in a year before a month. Month 13 starts the next year.
+pub(crate) fn month_start(leap: bool, month: u64) -> u64
+    ensures value { result ≡ specs.month_start leap month }
+    ensures near { result ≤ 366 }
+{
+    let days = match month {
+        1 => 0,
+        2 => 31,
+        3 => 59,
+        4 => 90,
+        5 => 120,
+        6 => 151,
+        7 => 181,
+        8 => 212,
+        9 => 243,
+        10 => 273,
+        11 => 304,
+        12 => 334,
+        _ => 365,
+    };
+    if leap && month > 2 { days + 1 } else { days }
+}
+
+/// The month that holds a day of the year, which counts from zero.
+pub(crate) fn month_at(leap: bool, day: u64) -> u64
+    requires near { day < specs.month_start leap 13 }
+    ensures months { (1 ≤ result) × (result ≤ 12) }
+    ensures starts { specs.month_start leap result ≤ day }
+    ensures ends { day < specs.month_start leap (result + 1) }
+{
+    // Counting 31 days for each month is at most one month behind.
+    let month = day / 31 + 1;
+    if day >= month_start(leap, month + 1) { month + 1 } else { month }
+}
+
+/// The day that holds a second and the seconds since it began, both from 1970-01-01.
+fn split(seconds: i64) -> (i64, u64)
+    ensures { specs.Split seconds result.0 result.1 }
+{
+    if seconds >= 0 { return (seconds / 86400, seconds as u64 % 86400); }
+    // Count back from the last second before 1970.
+    let back = (-1 - seconds) as u64;
+    (-1 - (back / 86400) as i64, 86399 - back % 86400)
+}
+
+impl DateTime {
+    /// The reading of a clock this many seconds after 1970-01-01 00:00:00, or before it.
+    pub fn at(seconds: i64) -> DateTime
+        ensures valid { specs.is_valid result ≡ true }
+        ensures same { specs.seconds_of result ≡ seconds }
+    {
+        let (days, time) = split(seconds);
+        let day = (days + EPOCH) as u64;
+        let year = year_at(day);
+        let leap = is_leap(year);
+        let rest = day - year_start(year);
+        let month = month_at(leap, rest);
+        DateTime {
+            year: year as i64 - YEARS + 1,
+            month: month as u8,
+            day: (rest - month_start(leap, month) + 1) as u8,
+            hour: (time / 3600) as u8,
+            minute: (time % 3600 / 60) as u8,
+            second: (time % 60) as u8,
+        }
+    }
+
+    /// None if there is no such date or time.
+    pub fn new(year: i64, month: u8, day: u8, hour: u8, minute: u8, second: u8) -> Option<DateTime>
+        ensures { result ≡ specs.checked (record { year = year; month = month; day = day; hour = hour; minute = minute; second = second }) }
+    {
+        let reading = DateTime { year, month, day, hour, minute, second };
+        if reading.is_valid() { Some(reading) } else { None }
+    }
+
+    /// Whether the date is in the calendar and the time is before 24:00:00. The
+    /// year has to be within 300 billion years of zero.
+    pub fn is_valid(&self) -> bool
+        ensures { result ≡ specs.is_valid self.now }
+    {
+        if self.year < -300_000_000_000 || self.year > 300_000_000_000 { return false; }
+        if self.month < 1 || self.month > 12 || self.day < 1 { return false; }
+        if self.hour > 23 || self.minute > 59 || self.second > 59 { return false; }
+        let leap = is_leap(self.number());
+        let month = self.month as u64;
+        month_start(leap, month) + self.day as u64 <= month_start(leap, month + 1)
+    }
+
+    fn number(&self) -> u64
+        requires near { specs.is_near self.now.year ≡ true }
+        ensures value { result ≡ specs.year_number self.now.year }
+        ensures near { result ≤ 700000000000 }
+    {
+        (self.year + YEARS - 1) as u64
+    }
+
+    /// Days since year number zero.
+    fn day_number(&self) -> u64
+        requires valid { specs.is_valid self.now ≡ true }
+        ensures value { result ≡ specs.day_number self.now }
+        ensures near { result ≤ 300000000000000 }
+    {
+        let year = self.number();
+        year_start(year) + month_start(is_leap(year), self.month as u64) + self.day as u64 - 1
+    }
+
+    /// Seconds since 1970-01-01 00:00:00. None if the reading isn't valid or
+    /// the seconds don't fit in an i64.
+    pub fn seconds(&self) -> Option<i64>
+        ensures { result ≡ specs.seconds_in self.now }
+    {
+        if !self.is_valid() { return None; }
+        let days = self.day_number() as i128 - EPOCH as i128;
+        let time = self.hour as i128 * 3600 + self.minute as i128 * 60 + self.second as i128;
+        let total = days * 86400 + time;
+        if total < i64::MIN as i128 || total > i64::MAX as i128 { return None; }
+        Some(total as i64)
+    }
+
+    /// The day of the week, from 1 for Monday to 7 for Sunday.
+    pub fn weekday(&self) -> Option<u8>
+        ensures { result ≡ specs.weekday_in self.now }
+    {
+        if !self.is_valid() { return None; }
+        Some((self.day_number() % 7 + 1) as u8)
+    }
+
+    /// The day of the year, from 1 to 366.
+    pub fn day_of_year(&self) -> Option<u16>
+        ensures { result ≡ specs.day_of_year_in self.now }
+    {
+        if !self.is_valid() { return None; }
+        let start = month_start(is_leap(self.number()), self.month as u64);
+        Some((start + self.day as u64) as u16)
+    }
+}

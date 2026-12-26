@@ -1,0 +1,355 @@
+//! Recurring rules such as `EST5EDT,M3.2.0,M11.1.0`, as POSIX and RFC 9636 define them.
+
+use crate::bytes::{after, before, byte_at, is_digit, is_letter, next, spelling};
+use crate::calendar::{CYCLE, is_leap, month_start, year_at, year_start};
+
+ghost { from Prim.Native.Nat use ◌+◌, ◌*◌, ◌≤◌, ◌<◌ };
+ghost { from native.List use length };
+ghost { from std.Path use ◌≡◌ };
+ghost { from std.Bool use true };
+ghost { from RattleGenerated.Prelude use Ok, Err, ⊤ };
+
+/// Seconds in 400 years.
+const CYCLE_SECONDS: u64 = CYCLE * 86400;
+
+/// What clocks show for some time: how far they are ahead of UTC, and what that is called.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct Kind {
+    /// Seconds ahead of UTC. West of Greenwich it is negative.
+    pub offset: i32,
+    /// Whether this is daylight saving time.
+    pub daylight: bool,
+    /// The abbreviation, such as `CET`.
+    pub name: String,
+}
+
+/// A day of the year.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Day {
+    /// The week counts from 1, and 5 means the last one. Sunday is weekday 0.
+    Week { month: u8, week: u8, weekday: u8 },
+    /// From 1 to 365, without ever counting 29 February.
+    Julian(u16),
+    /// From 0 to 365, with 29 February in leap years.
+    Ordinal(u16),
+}
+
+/// When clocks change, in seconds after midnight on the clock before the change.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Switch {
+    pub day: Day,
+    pub time: i32,
+}
+
+/// Daylight saving time, with its start and its end in every year.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct Daylight {
+    pub kind: Kind,
+    pub start: Switch,
+    pub end: Switch,
+}
+
+/// Standard time, and daylight saving time if there is any.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct Rule {
+    pub standard: Kind,
+    pub daylight: Option<Daylight>,
+}
+
+/// A rule that can't be read, with the byte where the problem is.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct RuleError {
+    pub at: usize,
+}
+
+/// Seconds since the start of a 400-year cycle, plus one cycle. Rules repeat
+/// with it, since it has a whole number of weeks.
+fn place(utc: i64) -> u64
+    ensures value { result ≡ specs.place utc }
+    ensures near { (12622780800 ≤ result) × (result < 25245561600) }
+{
+    let since = if utc >= 0 {
+        utc as u64 % CYCLE_SECONDS
+    } else {
+        CYCLE_SECONDS - 1 - (-1 - utc) as u64 % CYCLE_SECONDS
+    };
+    // 1970 began 134774 days after the start of its cycle.
+    (since + 134774 * 86400) % CYCLE_SECONDS + CYCLE_SECONDS
+}
+
+/// The day of a year, counted from zero.
+fn day_in(day: Day, year: u64) -> i64
+    requires near { year ≤ 10000 }
+    ensures value { result ≡ specs.day_in day year }
+    ensures near { specs.is_small result ≡ true }
+{
+    let leap = is_leap(year);
+    match day {
+        Day::Julian(day) => {
+            let skip = if leap && day >= 60 { 1 } else { 0 };
+            day as i64 - 1 + skip
+        }
+        Day::Ordinal(day) => day as i64,
+        Day::Week { month, week, weekday } => {
+            let start = month_start(leap, month as u64);
+            // Year number zero began on a Monday.
+            let first = (year_start(year) + start + 1) % 7;
+            let found = start + (weekday as u64 + 7 - first) % 7 + week as u64 * 7;
+            // Week 5 can fall in the next month. Then the week before is the last.
+            if found >= month_start(leap, month as u64 + 1) + 7 { found as i64 - 14 } else { found as i64 - 7 }
+        }
+    }
+}
+
+/// When a switch happens in a year, in seconds since year zero in UTC.
+fn moment(switch: Switch, year: u64, offset: i32) -> i64
+    requires near { year ≤ 10000 }
+    ensures value { result ≡ specs.moment switch year offset }
+    ensures near { specs.is_moment result ≡ true }
+{
+    (year_start(year) as i64 + day_in(switch.day, year)) * 86400 + switch.time as i64 - offset as i64
+}
+
+/// The year on a clock that shows standard time.
+fn standard_year(place: u64, offset: i32) -> u64
+    requires near { (12622780800 ≤ place) × (place < 25245561600) }
+    ensures value { result ≡ specs.standard_year place offset }
+    ensures near { result ≤ 1000 }
+{
+    year_at((place as i64 + offset as i64) as u64 / 86400)
+}
+
+fn is_daylight(place: i64, start: i64, end: i64) -> bool
+    ensures { result ≡ specs.is_daylight place start end }
+{
+    if start < end { start <= place && place < end } else { place < end || start <= place }
+}
+
+/// The smaller of two moments, if they are after the place.
+fn sooner(place: i64, best: Option<i64>, moment: i64) -> Option<i64>
+    requires near { specs.is_moment moment ≡ true }
+    requires best { specs.each_moment best ≡ true }
+    ensures value { result ≡ specs.sooner place best moment }
+    ensures near { specs.each_moment result ≡ true }
+{
+    if moment <= place { return best; }
+    match best {
+        Some(other) => if other <= moment { best } else { Some(moment) },
+        None => Some(moment),
+    }
+}
+
+/// The first change after a place in this year, or the best one so far.
+fn year_changes(daylight: &Daylight, standard: i32, place: i64, best: Option<i64>, year: u64) -> Option<i64>
+    requires near { year ≤ 10000 }
+    requires best { specs.each_moment best ≡ true }
+    ensures value { result ≡ specs.year_changes standard daylight.now place best year }
+    ensures near { specs.each_moment result ≡ true }
+{
+    let best = sooner(place, best, moment(daylight.start, year, standard));
+    sooner(place, best, moment(daylight.end, year, daylight.kind.offset))
+}
+
+impl Rule {
+    /// The kind of time at a UTC second.
+    pub fn kind_at(&self, utc: i64) -> &Kind
+        ensures { result.now ≡ specs.rule_kind self.now utc }
+    {
+        match &self.daylight {
+            None => &self.standard,
+            Some(daylight) => {
+                let place = place(utc);
+                let year = standard_year(place, self.standard.offset);
+                let start = moment(daylight.start, year, self.standard.offset);
+                let end = moment(daylight.end, year, daylight.kind.offset);
+                if is_daylight(place as i64, start, end) { &daylight.kind } else { &self.standard }
+            }
+        }
+    }
+
+    /// The first change after a UTC second, if there is one that an i64 can hold.
+    pub fn next_change(&self, utc: i64) -> Option<i64>
+        ensures { result ≡ specs.rule_next self.now utc }
+    {
+        let Some(daylight) = &self.daylight else { return None; };
+        let place = place(utc);
+        let year = standard_year(place, self.standard.offset);
+        let now = place as i64;
+        let offset = self.standard.offset;
+        let best = year_changes(daylight, offset, now, None, year);
+        let best = year_changes(daylight, offset, now, best, year + 1);
+        let best = year_changes(daylight, offset, now, best, year + 2);
+        match best {
+            Some(found) => utc.checked_add(found - now),
+            None => None,
+        }
+    }
+
+    /// Read a rule such as `EST5EDT,M3.2.0,M11.1.0`. Offsets in this notation
+    /// count west of Greenwich. Daylight saving time needs both of its dates.
+    pub fn parse(text: &str) -> Result<Rule, RuleError>
+        ensures { result ≡ specs.parse_rule text.now }
+    {
+        let bytes = text.as_bytes();
+        let (standard, at) = zone(bytes, 0, false, None)?;
+        if at >= bytes.len() { return Ok(Rule { standard, daylight: None }); }
+        let (kind, at) = zone(bytes, at, true, Some(standard.offset))?;
+        let (start, at) = switch(bytes, comma(bytes, at)?)?;
+        let (end, at) = switch(bytes, comma(bytes, at)?)?;
+        if at < bytes.len() { return Err(RuleError { at }); }
+        Ok(Rule { standard, daylight: Some(Daylight { kind, start, end }) })
+    }
+}
+
+fn comma(bytes: &[u8], at: usize) -> Result<usize, RuleError>
+    ensures { result ≡ specs.expect 44 bytes.now at }
+{
+    expect(b',', bytes, at)
+}
+
+fn expect(wanted: u8, bytes: &[u8], at: usize) -> Result<usize, RuleError>
+    ensures { result ≡ specs.expect wanted bytes.now at }
+{
+    if byte_at(bytes, at) == wanted { Ok(next(bytes, at)) } else { Err(RuleError { at }) }
+}
+
+/// A name and its offset. Without an offset, daylight saving time is an hour ahead of standard time.
+fn zone(bytes: &[u8], at: usize, daylight: bool, standard: Option<i32>) -> Result<(Kind, usize), RuleError>
+    ensures { result ≡ specs.zone bytes.now at daylight standard }
+{
+    let (name, at) = name(bytes, at)?;
+    match standard {
+        Some(offset) => if byte_at(bytes, at) == b',' {
+            let Some(ahead) = offset.checked_add(3600) else { return Err(RuleError { at }); };
+            return Ok((Kind { offset: ahead, daylight, name }, at));
+        },
+        None => {}
+    }
+    let (west, end) = clock(bytes, at, 24)?;
+    Ok((Kind { offset: -west, daylight, name }, end))
+}
+
+/// At least three letters, or at least three letters, digits and signs between < and >.
+fn name(bytes: &[u8], at: usize) -> Result<(String, usize), RuleError>
+    ensures { result ≡ specs.name bytes.now at }
+{
+    let is_quoted = byte_at(bytes, at) == b'<';
+    let start = if is_quoted { next(bytes, at) } else { at };
+    let rest = after(bytes, start);
+    let size = name_size(rest, is_quoted);
+    if size < 3 { return Err(RuleError { at }); }
+    let end = advance(bytes, start, size);
+    let name = spelling(before(rest, size));
+    if is_quoted { Ok((name, expect(b'>', bytes, end)?)) } else { Ok((name, end)) }
+}
+
+/// A later place, but never past the end.
+fn advance(bytes: &[u8], at: usize, count: usize) -> usize
+    ensures value { result ≡ specs.advance bytes.now at count }
+    ensures fits { result ≤ length bytes.now }
+{
+    if at <= bytes.len() && count <= bytes.len() - at { at + count } else { bytes.len() }
+}
+
+fn in_name(byte: u8, is_quoted: bool) -> bool
+    ensures { result ≡ specs.in_name byte is_quoted }
+{
+    is_letter(byte) || (is_quoted && (is_digit(byte) || byte == b'+' || byte == b'-'))
+}
+
+/// How many bytes at the start belong to a name.
+fn name_size(bytes: &[u8], is_quoted: bool) -> usize
+    ensures value { result ≡ specs.name_size is_quoted bytes.now }
+    ensures fits { result ≤ length bytes.now }
+{
+    let mut count = 0usize;
+    for byte in bytes {
+        if !in_name(*byte, is_quoted) { return count; }
+        count += 1;
+    }
+    count
+}
+
+/// A number of one to three digits, up to a limit.
+fn number(bytes: &[u8], at: usize, most: u32) -> Result<(u32, usize), RuleError>
+    ensures value { result ≡ specs.number bytes.now at most }
+    ensures fits { elim result [ Ok it ↦ it.0 ≤ most | Err _ ↦ ⊤ ] }
+{
+    let first = byte_at(bytes, at);
+    if !is_digit(first) { return Err(RuleError { at }); }
+    let (value, end) = more(bytes, (first - b'0') as u32, next(bytes, at));
+    let (value, end) = more(bytes, value, end);
+    if value > most { return Err(RuleError { at }); }
+    Ok((value, end))
+}
+
+/// One more digit, if there is one.
+fn more(bytes: &[u8], value: u32, at: usize) -> (u32, usize)
+    requires small { value ≤ 99 }
+    ensures value { result ≡ specs.more bytes.now (value, at) }
+    ensures small { result.0 ≤ value * 10 + 9 }
+{
+    let byte = byte_at(bytes, at);
+    if is_digit(byte) { (value * 10 + (byte - b'0') as u32, next(bytes, at)) } else { (value, at) }
+}
+
+/// Minutes or seconds after a colon, or zero.
+fn part(bytes: &[u8], at: usize) -> Result<(u32, usize), RuleError>
+    ensures value { result ≡ specs.part bytes.now at }
+    ensures fits { elim result [ Ok it ↦ it.0 ≤ 59 | Err _ ↦ ⊤ ] }
+{
+    if byte_at(bytes, at) == b':' { number(bytes, next(bytes, at), 59) } else { Ok((0, at)) }
+}
+
+/// Seconds from `[+-]hours[:minutes[:seconds]]`.
+fn clock(bytes: &[u8], at: usize, most: u32) -> Result<(i32, usize), RuleError>
+    requires small { most ≤ 167 }
+    ensures value { result ≡ specs.clock bytes.now at most }
+    ensures small { elim result [ Ok it ↦ specs.is_clock it.0 ≡ true | Err _ ↦ ⊤ ] }
+{
+    let sign = byte_at(bytes, at);
+    let start = if sign == b'+' || sign == b'-' { next(bytes, at) } else { at };
+    let (hours, end) = number(bytes, start, most)?;
+    let (minutes, end) = part(bytes, end)?;
+    let (seconds, end) = part(bytes, end)?;
+    let total = (hours * 3600 + minutes * 60 + seconds) as i32;
+    Ok((if sign == b'-' { -total } else { total }, end))
+}
+
+/// `Mmonth.week.weekday`, `Jday` or `day`.
+fn day(bytes: &[u8], at: usize) -> Result<(Day, usize), RuleError>
+    ensures { result ≡ specs.day bytes.now at }
+{
+    let first = byte_at(bytes, at);
+    if first == b'M' { return week(bytes, next(bytes, at)); }
+    if first == b'J' {
+        let start = next(bytes, at);
+        let (day, end) = number(bytes, start, 365)?;
+        if day == 0 { return Err(RuleError { at: start }); }
+        return Ok((Day::Julian(day as u16), end));
+    }
+    let (day, end) = number(bytes, at, 365)?;
+    Ok((Day::Ordinal(day as u16), end))
+}
+
+fn week(bytes: &[u8], at: usize) -> Result<(Day, usize), RuleError>
+    ensures { result ≡ specs.week bytes.now at }
+{
+    let (month, end) = number(bytes, at, 12)?;
+    let start = expect(b'.', bytes, end)?;
+    let (week, end) = number(bytes, start, 5)?;
+    if month == 0 { return Err(RuleError { at }); }
+    if week == 0 { return Err(RuleError { at: start }); }
+    let (weekday, end) = number(bytes, expect(b'.', bytes, end)?, 6)?;
+    Ok((Day::Week { month: month as u8, week: week as u8, weekday: weekday as u8 }, end))
+}
+
+/// A day and a time. Without a time it is 2 o'clock.
+fn switch(bytes: &[u8], at: usize) -> Result<(Switch, usize), RuleError>
+    ensures { result ≡ specs.switch bytes.now at }
+{
+    let (day, end) = day(bytes, at)?;
+    if byte_at(bytes, end) != b'/' { return Ok((Switch { day, time: 7200 }, end)); }
+    let (time, end) = clock(bytes, next(bytes, end), 167)?;
+    Ok((Switch { day, time }, end))
+}

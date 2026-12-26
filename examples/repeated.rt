@@ -1,0 +1,15 @@
+//! A reading that a clock showed twice, and how a stored offset tells them apart.
+
+use timezones::{Choice, DateTime, Stamp, Zone};
+
+fn main() {
+    let york = Zone::named("America/New_York").unwrap();
+    let reading = DateTime::parse("2026-11-01T01:30:00").unwrap().seconds().unwrap();
+    println!("{:?}", york.to_utc(reading, Choice::Only));
+    for utc in york.instants(reading) {
+        let kind = york.kind_at(utc);
+        println!("{} {}", Stamp { utc, offset: kind.offset }.to_text().unwrap(), kind.name);
+    }
+    let stored = Stamp::parse("2026-11-01T01:30:00-05:00").unwrap();
+    println!("{}", stored.utc == york.to_utc(reading, Choice::Latest).unwrap());
+}

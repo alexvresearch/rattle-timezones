@@ -1,0 +1,37 @@
+use timezones::{DateTime, Zone, zone_names};
+
+/// Every zone at pseudorandom seconds and beside its changes. tools/against_python.py checks the lines.
+fn show(name: &str, zone: &Zone, utc: i64) {
+    let kind = zone.kind_at(utc);
+    let local = zone.to_local(utc).unwrap();
+    print!("{} {} {} {} {} {} ", name, utc, kind.offset, kind.daylight, kind.name, DateTime::at(local).to_text());
+    for other in zone.instants(local) { print!("{},", other); }
+    println!("");
+}
+
+fn main() {
+    let mut seed = SEEDu64;
+    for name in zone_names() {
+        let zone = Zone::named(name).unwrap();
+        for _ in 0..COUNT {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            // From about year 70 to 9000.
+            let utc = (seed >> 24) as i64 % 282_000_000_000 - 60_000_000_000;
+            show(name, &zone, utc);
+        }
+        let mut utc = -5_000_000_000i64;
+        for _ in 0..CHANGES {
+            match zone.next_change(utc) {
+                Some(next) => {
+                    show(name, &zone, next - 1);
+                    show(name, &zone, next);
+                    show(name, &zone, next + 1800);
+                    show(name, &zone, next - 1800);
+                    utc = next;
+                }
+                None => break,
+            }
+        }
+        println!("{} end", name);
+    }
+}

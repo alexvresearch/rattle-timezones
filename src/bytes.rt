@@ -1,0 +1,72 @@
+//! Reading bytes without going past their end.
+
+ghost { from native.List use drop, get_elem?, take, length };
+ghost { from Prim.Native.Nat use ◌≤◌ };
+ghost { from std.Path use ◌≡◌ };
+ghost { from std.Bool use true };
+
+/// The item at a place, if there is one.
+pub(crate) fn pick<T>(items: &[T], at: usize) -> Option<&T>
+    ensures { specs.seen result ≡ get_elem? items.now at }
+{
+    if at < items.len() { Some(&items[at]) } else { None }
+}
+
+/// The byte at a place, or 0 past the end.
+pub(crate) fn byte_at(bytes: &[u8], at: usize) -> u8
+    ensures { result ≡ specs.byte_at bytes.now at }
+{
+    match pick(bytes, at) { Some(byte) => *byte, None => 0 }
+}
+
+/// The bytes from a place on.
+pub(crate) fn after(bytes: &[u8], at: usize) -> &[u8]
+    ensures { result.now ≡ drop at bytes.now }
+{
+    if at <= bytes.len() { &bytes[at..] } else { &bytes[bytes.len()..] }
+}
+
+/// The first bytes, at most this many.
+pub(crate) fn before(bytes: &[u8], count: usize) -> &[u8]
+    ensures { result.now ≡ take count bytes.now }
+{
+    if count <= bytes.len() { &bytes[..count] } else { bytes }
+}
+
+/// The next place, but never past the end.
+pub(crate) fn next(bytes: &[u8], at: usize) -> usize
+    ensures value { result ≡ specs.next bytes.now at }
+    ensures fits { result ≤ length bytes.now }
+{
+    if at < bytes.len() { at + 1 } else { bytes.len() }
+}
+
+pub(crate) fn is_digit(byte: u8) -> bool
+    ensures value { result ≡ specs.is_digit byte }
+    ensures range { result ≡ true → (48 ≤ byte) × (byte ≤ 57) }
+{
+    byte >= b'0' && byte <= b'9'
+}
+
+pub(crate) fn is_letter(byte: u8) -> bool
+    ensures { result ≡ specs.is_letter byte }
+{
+    (byte >= b'A' && byte <= b'Z') || (byte >= b'a' && byte <= b'z')
+}
+
+/// The bytes as text, if they are UTF-8.
+pub(crate) fn text(bytes: &[u8]) -> Option<String>
+    ensures { result ≡ specs.utf8_text bytes.now }
+{
+    match std::str::from_utf8(bytes) {
+        Ok(text) => Some(String::from(text)),
+        Err(_) => None,
+    }
+}
+
+/// The bytes as text, or no text if they aren't UTF-8.
+pub(crate) fn spelling(bytes: &[u8]) -> String
+    ensures { result ≡ specs.spelling bytes.now }
+{
+    match text(bytes) { Some(text) => text, None => String::new() }
+}

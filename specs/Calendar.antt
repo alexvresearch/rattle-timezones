@@ -1,0 +1,77 @@
+-- The Gregorian calendar. Years and days count from the start of a 400-year
+-- cycle long before any time that an i64 of seconds can reach.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from Rattle.core.specs.Numbers.Int use greatest, least
+from Rattle.timezones.types use calendar-DateTime
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIntegers.Integer use leb_ℤ, neg_ℤ, pos, positive_part, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
+from native.Bool use eqb, leb, ltb
+from native.List use get_or
+from std.Bool use Bool, cond, not, ◌&&◌, ◌||◌
+from std.List use [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- Year number zero comes right after a year that 400 divides.
+abbrev pub is_leap : ℕ → Bool
+is_leap year = eqb (year % 4) 3 && (not (eqb (year % 100) 99) || eqb (year % 400) 399)
+
+abbrev pub year_start : ℕ → ℕ
+year_start year = year * 365 + year / 4 + year / 400 - year / 100
+
+abbrev pub at_most_3 : ℕ → ℕ
+at_most_3 count = cond (ltb count 3) count 3
+
+abbrev pub year_at : ℕ → ℕ
+year_at day =
+  let rest = day % 146097 in
+  let centuries = at_most_3 (rest / 36524) in
+  let left = rest - centuries * 36524 in
+  day / 146097 * 400 + centuries * 100 + left / 1461 * 4 + at_most_3 (left % 1461 / 365)
+
+-- Days of a year before a month. Month 13 is the start of the next year.
+abbrev pub month_start : Bool → ℕ → ℕ
+month_start leap month =
+  cond (leb 1 month && leb month 12) (get_or [ 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 ] (month - 1) 0) 365
+    + cond (leap && ltb 2 month) 1 0
+
+-- The day is the one that holds the second, and the time counts from its start.
+abbrev pub Split : (seconds days : ℤ) → (time : ℕ) → Type 0
+Split seconds days time = (seconds ≡ days *ℤ pos 86400 +ℤ pos time) × (time < 86400)
+
+abbrev pub is_near : ℤ → Bool
+is_near year = leb_ℤ (neg_ℤ (pos 300000000000)) year && leb_ℤ year (pos 300000000000)
+
+abbrev pub year_number : ℤ → ℕ
+year_number year = positive_part (year +ℤ pos 319999999999)
+
+abbrev pub is_valid : calendar-DateTime → Bool
+is_valid it =
+  let leap = is_leap (year_number it.year) in
+  is_near it.year && leb 1 it.month && leb it.month 12 && leb 1 it.day
+    && leb (month_start leap it.month + it.day) (month_start leap (it.month + 1))
+    && leb it.hour 23 && leb it.minute 59 && leb it.second 59
+
+abbrev pub checked : calendar-DateTime → Option calendar-DateTime
+checked it = cond (is_valid it) (Some it) None
+
+abbrev pub day_number : calendar-DateTime → ℕ
+day_number it =
+  let year = year_number it.year in
+  year_start year + month_start (is_leap year) it.month + it.day - 1
+
+-- Seconds since 1970-01-01 00:00:00.
+abbrev pub seconds_of : calendar-DateTime → ℤ
+seconds_of it =
+  (pos (day_number it) -ℤ pos 116877600719162) *ℤ pos 86400 +ℤ pos (it.hour * 3600 + it.minute * 60 + it.second)
+
+abbrev pub in_word : ℤ → Bool
+in_word value = leb_ℤ (least 64) value && leb_ℤ value (greatest 64)
+
+abbrev pub seconds_in : calendar-DateTime → Option ℤ
+seconds_in it = cond (is_valid it && in_word (seconds_of it)) (Some (seconds_of it)) None
+
+abbrev pub weekday_in : calendar-DateTime → Option ℕ
+weekday_in it = cond (is_valid it) (Some (day_number it % 7 + 1)) None
+
+abbrev pub day_of_year_in : calendar-DateTime → Option ℕ
+day_of_year_in it = cond (is_valid it) (Some (month_start (is_leap (year_number it.year)) it.month + it.day)) None

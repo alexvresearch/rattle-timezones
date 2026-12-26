@@ -1,0 +1,35 @@
+-- Reading bytes.
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.core.specs.Text.Str use is_utf8
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from native.Bool use eqb, leb, ltb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, ◌&&◌, ◌||◌
+from std.List use List, []
+
+abbrev pub Text : Type 0
+Text = List ℕ
+
+-- What a reference points to.
+abbrev pub seen : {T : Type 0} → Option (RefValue T) → Option T
+seen None = None
+seen (Some it) = Some it.now
+
+abbrev pub byte_at : Text → ℕ → ℕ
+byte_at bytes at = elim (get_elem? bytes at) [ Some b ↦ b | None ↦ 0 ]
+
+abbrev pub next : Text → ℕ → ℕ
+next bytes at = cond (ltb at (length bytes)) (at + 1) (length bytes)
+
+abbrev pub is_digit : ℕ → Bool
+is_digit b = leb 48 b && leb b 57
+
+abbrev pub is_letter : ℕ → Bool
+is_letter b = (leb 65 b && leb b 90) || (leb 97 b && leb b 122)
+
+abbrev pub utf8_text : Text → Option Text
+utf8_text bytes = cond (is_utf8 bytes) (Some bytes) None
+
+abbrev pub spelling : Text → Text
+spelling bytes = cond (is_utf8 bytes) bytes []

@@ -1,0 +1,56 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Bytes {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, suc, zero, ◌≤◌
+from Rattle.core.specs.Lemmas.Text.Str use test_in, test_out
+from Rattle.core.specs.Text.Str use is_utf8
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.timezones.crate.needs use bytes-before-returns-goal, bytes-pick-returns-goal, bytes-text-returns-goal
+from Rattle.timezones.specs use seen
+from RattleGenerated.Prelude use Err, None, Ok, Some
+from native.List use get_elem?, length, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Bytes that aren't UTF-8 spell nothing.
+invalid : (bytes : List ℕ) → ¬ (IsUtf8 bytes) → is_utf8 bytes ≡ false
+invalid bytes never = decide (is_utf8 bytes) refl
+  where
+    decide : (it : Bool) → is_utf8 bytes ≡ it → it ≡ false
+    decide true is = absurd (never (test_out bytes is))
+    decide false _ = refl
+
+pub bytes-text-returns : bytes-text-returns-goal {𝓁}
+bytes-text-returns known =
+  let bytes = known.args.bytes.now in
+  elim known.match-from_utf8.branch [
+      inl way ↦
+        (let (valid, same) = subst (λ it. elim it as (λ _. Type 0) [ Ok it ↦ IsUtf8 bytes × (it.now ≡ bytes) | Err _ ↦ ¬ (IsUtf8 bytes) ]) way.in-Ok.is known.from_utf8.ensures.value in
+        way.value-is ∙ (grind (auto, way.from.ensures.value, same)) ∙ sym (ap (λ b. cond b (Some bytes) None) (test_in valid)))
+    | inr way ↦
+        (let never = subst (λ it. elim it as (λ _. Type 0) [ Ok it ↦ IsUtf8 bytes × (it.now ≡ bytes) | Err _ ↦ ¬ (IsUtf8 bytes) ]) way.in-Err.is known.from_utf8.ensures.value in
+        way.value-is ∙ sym (ap (λ b. cond b (Some bytes) None) (invalid bytes never)))
+    ]
+
+past : {A : Type 0} (items : List A) (at : ℕ) → length items ≤ at → get_elem? items at ≡ None
+past [] _ _ = refl
+past (_ ∷ _) zero far = absurd (omega only far)
+past (_ ∷ rest) (suc at) far = past rest at (omega only far)
+
+all-of : {A : Type 0} (items : List A) (count : ℕ) → length items ≤ count → take count items ≡ items
+all-of [] zero _ = refl
+all-of [] (suc _) _ = refl
+all-of (_ ∷ _) zero far = absurd (omega only far)
+all-of (x ∷ rest) (suc count) far = ap (λ it. x ∷ it) (all-of rest count (omega only far))
+
+pub bytes-before-returns : bytes-before-returns-goal {𝓁}
+bytes-before-returns known = elim known.if-count-len.branch [
+    inl way ↦ grind auto
+  | inr way ↦ ap (λ it. it.now) way.value-is ∙ sym (all-of known.args.bytes.now known.args.count (grind auto)) ]
+
+pub bytes-pick-returns : bytes-pick-returns-goal {𝓁}
+bytes-pick-returns generics known = elim known.if-at-len.branch [
+    inl way ↦ ap seen way.value-is ∙ sym way.element-items.is
+  | inr way ↦ ap seen way.value-is ∙ sym (past known.args.items.now known.args.at (grind auto)) ]

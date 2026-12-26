@@ -1,32 +1,91 @@
-from RattleGenerated.Prelude use ThisTarget, None
+from RattleGenerated.Prelude use ThisTarget, Ok
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.timezones.crate.given {𝓁} as goal
 use Rattle.timezones.specs as specs
-from Rattle.timezones.specs use lookup
-from std.List use []
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+from native.List use length
+from std.Bool use cond
+from std.List use [], ◌++◌
 from std.Path use ◌≡◌
 
-abbrev pub offset_at : goal.offset_at-given {0}
-offset_at = record {
-  loop-change = λ now. lookup now.utc now.previous now.offset now.change-iterator
-                     ≡ lookup now.utc None now.initial now.transitions.now;
+abbrev pub rule-name_size : goal.rule-name_size-given {0}
+rule-name_size = record {
+  loop-byte = λ now. record {
+    size : now.count + length now.byte-iterator ≡ length now.bytes.now;
+    value : now.count + specs.name_size now.is_quoted now.byte-iterator ≡ specs.name_size now.is_quoted now.bytes.now;
+  };
 }
 
-abbrev pub resolve_window : goal.resolve_window-given {0}
-resolve_window = record {
-  loop-change = λ now.
-    specs.resolve_window now.first now.last now.local now.initial now.previous now.offset now.change-iterator now.instants
-      ≡ specs.resolve_window now.first now.last now.local now.initial None now.initial now.transitions.now [];
+abbrev pub zone-is_ordered : goal.zone-is_ordered-given {0}
+zone-is_ordered = record {
+  loop-change = λ now. specs.ordered_after now.last now.change-iterator ≡ specs.is_ordered now.changes.now;
 }
 
-abbrev pub offset_bounds : goal.offset_bounds-given {0}
-offset_bounds = record {
-  loop-offset = λ now. specs.offset_bounds now.smallest now.largest now.offset-iterator
-                     ≡ specs.offset_bounds now.initial now.initial now.offsets.now;
+abbrev pub zone-has_kinds : goal.zone-has_kinds-given {0}
+zone-has_kinds = record {
+  loop-change = λ now. specs.has_kinds now.kinds now.change-iterator ≡ specs.has_kinds now.kinds now.changes.now;
 }
 
-abbrev pub transition_table : goal.transition_table-given {0}
-transition_table = record {
-  loop-change = λ now. specs.build now.offsets.now now.bounds now.previous now.change-iterator now.transitions
-                     ≡ specs.build now.offsets.now now.bounds None now.changes.now [];
+abbrev pub zone-started : goal.zone-started-given {0}
+zone-started = record {
+  loop-low = λ now. record {
+    high : now.high ≤ length now.changes.now;
+    low : now.low ≤ specs.started now.utc now.changes.now;
+    until : specs.started now.utc now.changes.now ≤ now.high;
+  };
+}
+
+abbrev pub zone-insert : goal.zone-insert-given {0}
+zone-insert = record {
+  loop-other = λ now. now.output ++ cond now.is_in now.other-iterator (specs.insert now.offset now.other-iterator)
+    ≡ specs.insert now.offset now.offsets.now;
+}
+
+abbrev pub zone-offsets_of : goal.zone-offsets_of-given {0}
+zone-offsets_of = record {
+  loop-kind = λ now. specs.kind_offsets now.kind-iterator now.offsets ≡ specs.kind_offsets now.kinds.now (specs.insert now.first.now.offset []);
+}
+
+abbrev pub zone-impl-Zone-instants : goal.zone-impl-Zone-instants-given {0}
+zone-impl-Zone-instants = record {
+  loop-offset = λ now. now.output ++ specs.instants now.self.now now.local now.offset-iterator
+    ≡ specs.instants now.self.now now.local now.self.now.offsets;
+}
+
+abbrev pub file-end_of : goal.file-end_of-given {0}
+file-end_of = record {
+  loop-byte = λ now. record {
+    size : now.count + length now.byte-iterator ≡ length now.bytes.now;
+    value : specs.end_of now.count now.byte-iterator ≡ specs.end_of 0 now.bytes.now;
+  };
+}
+
+abbrev pub file-kinds : goal.file-kinds-given {0}
+file-kinds = record {
+  loop-number = λ now. specs.then_ok (specs.kinds_in now.records.now now.names.now (specs.count_from now.number (now.args.count - now.number))) (λ rest. Ok (now.output ++ rest))
+    ≡ specs.kinds_in now.records.now now.names.now (specs.count_from 0 now.args.count);
+}
+
+abbrev pub file-changes : goal.file-changes-given {0}
+file-changes = record {
+  loop-number = λ now. now.output ++ specs.changes_in now.times.now now.width now.args.count (specs.count_from now.number (now.args.count - now.number))
+    ≡ specs.changes_in now.times.now now.width now.args.count (specs.count_from 0 now.args.count);
+}
+
+abbrev pub names-find : goal.names-find-given {0}
+names-find = record {
+  loop-other = λ now. specs.find now.name.now now.other-iterator ≡ specs.find now.name.now now.names.now;
+}
+
+abbrev pub names-zone_names : goal.names-zone_names-given {0}
+names-zone_names = record {
+  loop-name = λ now. length now.output + length now.name-iterator ≡ 597;
+}
+
+abbrev pub text-digits : goal.text-digits-given {0}
+text-digits = record {
+  loop-byte = λ now. record {
+    small : now.value ≤ 999999999999;
+    value : specs.digits_after now.value now.byte-iterator ≡ specs.digits_after 0 now.bytes.now;
+  };
 }

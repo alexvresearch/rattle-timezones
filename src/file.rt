@@ -1,0 +1,195 @@
+//! Time zone files in the TZif format of RFC 9636.
+
+use crate::bytes::{after, before, byte_at, text};
+use crate::rule::{Kind, Rule};
+use crate::zone::{Change, Zone, ZoneError};
+
+ghost { from Prim.Native.Nat use ◌≤◌, ◌<◌, ◌*◌ };
+ghost { from native.List use length };
+ghost { from RattleGenerated.Prelude use Ok, Err, ⊤ };
+ghost { from std.Path use ◌≡◌ };
+
+/// Why the bytes aren't a time zone file that this library reads.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum FileError {
+    /// The bytes don't start as a TZif file does.
+    NotZone,
+    /// The file ends too early.
+    Truncated,
+    /// The times count leap seconds, so they aren't Unix times.
+    LeapSeconds,
+    /// A file has 1 to 256 kinds of time.
+    KindCount,
+    /// An abbreviation has no end, or isn't UTF-8.
+    Name,
+    /// The changes don't fit together.
+    Zone(ZoneError),
+    /// The rule at the end can't be read.
+    Rule,
+}
+
+#[derive(Clone, Copy, Drop)]
+struct Header {
+    version: u8,
+    universal: u32,
+    standard: u32,
+    leaps: u32,
+    changes: u32,
+    kinds: u32,
+    names: u32,
+}
+
+/// Four bytes as a number, with the largest part first.
+fn word(bytes: &[u8], at: usize) -> u32
+    requires near { at ≤ 1099511627776 }
+    ensures { result ≡ specs.word bytes.now at }
+{
+    byte_at(bytes, at) as u32 * 16777216 + byte_at(bytes, at + 1) as u32 * 65536
+        + byte_at(bytes, at + 2) as u32 * 256 + byte_at(bytes, at + 3) as u32
+}
+
+/// Four bytes as a number that can be negative.
+fn signed_word(bytes: &[u8], at: usize) -> i32
+    requires near { at ≤ 1099511627776 }
+    ensures { result ≡ specs.signed_word bytes.now at }
+{
+    let value = word(bytes, at) as i64;
+    if value >= 2147483648 { (value - 4294967296) as i32 } else { value as i32 }
+}
+
+/// Eight bytes as a number that can be negative.
+fn long(bytes: &[u8], at: usize) -> i64
+    requires near { at ≤ 1000000000000 }
+    ensures { result ≡ specs.long bytes.now at }
+{
+    signed_word(bytes, at) as i64 * 4294967296 + word(bytes, at + 4) as i64
+}
+
+fn header(bytes: &[u8]) -> Result<Header, FileError>
+    ensures { result ≡ specs.header bytes.now }
+{
+    if byte_at(bytes, 0) != b'T' || byte_at(bytes, 1) != b'Z' || byte_at(bytes, 2) != b'i' || byte_at(bytes, 3) != b'f' {
+        return Err(FileError::NotZone);
+    }
+    if bytes.len() < 44 { return Err(FileError::Truncated); }
+    Ok(Header {
+        version: byte_at(bytes, 4),
+        universal: word(bytes, 20),
+        standard: word(bytes, 24),
+        leaps: word(bytes, 28),
+        changes: word(bytes, 32),
+        kinds: word(bytes, 36),
+        names: word(bytes, 40),
+    })
+}
+
+/// How many bytes come after a header, if a time takes this many.
+fn size(header: Header, width: usize) -> usize
+    requires near { width ≤ 8 }
+    ensures value { result ≡ specs.size header width }
+    ensures near { result ≤ 200000000000 }
+{
+    header.changes as usize * (width + 1) + header.kinds as usize * 6 + header.names as usize
+        + header.leaps as usize * (width + 4) + header.standard as usize + header.universal as usize
+}
+
+/// Where the first zero byte is.
+fn end_of(bytes: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.end_of 0 bytes.now }
+{
+    let mut count = 0usize;
+    for byte in bytes {
+        if *byte == 0 { return Some(count); }
+        count += 1;
+    }
+    None
+}
+
+/// The abbreviation that starts at a place, up to a zero byte.
+fn name(names: &[u8], at: usize) -> Result<String, FileError>
+    ensures { result ≡ specs.name_at names.now at }
+{
+    let rest = after(names, at);
+    let Some(end) = end_of(rest) else { return Err(FileError::Name); };
+    match text(before(rest, end)) { Some(name) => Ok(name), None => Err(FileError::Name) }
+}
+
+/// Six bytes for each kind: the offset, whether it is daylight saving time, and where its name starts.
+fn kind(records: &[u8], names: &[u8], number: usize) -> Result<Kind, FileError>
+    requires few { number < 256 }
+    ensures { result ≡ specs.kind_in records.now names.now number }
+{
+    let at = number * 6;
+    let name = name(names, byte_at(records, at + 5) as usize)?;
+    Ok(Kind { offset: signed_word(records, at), daylight: byte_at(records, at + 4) != 0, name })
+}
+
+fn kinds(records: &[u8], names: &[u8], count: usize) -> Result<Vec<Kind>, FileError>
+    requires few { count ≤ 256 }
+    ensures { result ≡ specs.kinds_in records.now names.now (specs.count_from 0 count) }
+{
+    let mut output = Vec::with_capacity(count);
+    for number in 0..count { output.push(kind(records, names, number)?); }
+    Ok(output)
+}
+
+/// The times of all changes come first, and then one byte for the kind of each.
+fn changes(times: &[u8], width: usize, count: usize) -> Vec<Change>
+    requires width { width ≤ 8 }
+    requires few { count ≤ 4294967296 }
+    ensures { result ≡ specs.changes_in times.now width count (specs.count_from 0 count) }
+{
+    let mut output = Vec::new();
+    for number in 0..count {
+        let at = if width == 8 { long(times, number * 8) } else { signed_word(times, number * 4) as i64 };
+        output.push(Change { at, kind: byte_at(times, count * width + number) as usize });
+    }
+    output
+}
+
+/// The kinds and changes after a header.
+fn block(bytes: &[u8], header: Header, width: usize, rule: Option<Rule>) -> Result<Zone, FileError>
+    requires width { width ≤ 8 }
+    ensures { result ≡ specs.block bytes.now header width rule }
+{
+    if header.leaps != 0 { return Err(FileError::LeapSeconds); }
+    if header.kinds == 0 || header.kinds > 256 { return Err(FileError::KindCount); }
+    if bytes.len() < size(header, width) { return Err(FileError::Truncated); }
+    let count = header.changes as usize;
+    let records = after(bytes, count * (width + 1));
+    let names = before(after(records, header.kinds as usize * 6), header.names as usize);
+    let kinds = kinds(records, names, header.kinds as usize)?;
+    match Zone::new(kinds, changes(bytes, width, count), rule) {
+        Ok(zone) => Ok(zone),
+        Err(error) => Err(FileError::Zone(error)),
+    }
+}
+
+/// A rule between two line ends. An empty one means that there is none.
+fn footer(bytes: &[u8]) -> Result<Option<Rule>, FileError>
+    ensures { result ≡ specs.footer bytes.now }
+{
+    if bytes.len() < 2 || byte_at(bytes, 0) != b'\n' || byte_at(bytes, bytes.len() - 1) != b'\n' {
+        return Err(FileError::Truncated);
+    }
+    if bytes.len() == 2 { return Ok(None); }
+    let Some(rule) = text(before(after(bytes, 1), bytes.len() - 2)) else { return Err(FileError::Rule); };
+    match Rule::parse(rule.as_str()) { Ok(rule) => Ok(Some(rule)), Err(_) => Err(FileError::Rule) }
+}
+
+impl Zone {
+    /// Read the bytes of a TZif file, such as those in `/usr/share/zoneinfo`.
+    pub fn read(bytes: &[u8]) -> Result<Zone, FileError>
+        ensures { result ≡ specs.read_zone bytes.now }
+    {
+        let old = header(bytes)?;
+        let body = after(bytes, 44);
+        if old.version == 0 { return block(body, old, 4, None); }
+        // Newer files repeat everything with 64-bit times, and end with a rule.
+        let rest = after(body, size(old, 4));
+        let new = header(rest)?;
+        let body = after(rest, 44);
+        if body.len() < size(new, 8) { return Err(FileError::Truncated); }
+        block(body, new, 8, footer(after(body, size(new, 8)))?)
+    }
+}

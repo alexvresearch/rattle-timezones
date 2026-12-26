@@ -1,0 +1,206 @@
+-- Recurring daylight saving rules.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from Rattle.timezones.specs.Bytes use Text, byte_at, is_digit, is_letter, next, spelling
+from Rattle.timezones.specs.Calendar use in_word, is_leap, month_start, year_at, year_start
+from Rattle.timezones.types use rule-Day, rule-Daylight, rule-Kind, rule-Rule, rule-RuleError, rule-Switch
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIntegers.Integer use leb_ℤ, ltb_ℤ, neg_ℤ, pos, positive_part, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length, take
+from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub then_ok : {A B E : Type 0} → Result A E → (A → Result B E) → Result B E
+then_ok (Err error) _ = Err error
+then_ok (Ok item) continue = continue item
+
+-- ---- Which kind of time a rule gives
+
+-- Seconds since the start of a 400-year cycle, plus one cycle. 1970 began
+-- 134774 days into its cycle. A multiple of the cycle keeps this above zero.
+abbrev pub place : ℤ → ℕ
+place utc = (positive_part (utc +ℤ pos 9224728208640000000) + 11644473600) % 12622780800 + 12622780800
+
+abbrev pub is_small : ℤ → Bool
+is_small day = leb_ℤ (neg_ℤ (pos 100)) day && leb_ℤ day (pos 70000)
+
+-- The day of a year, counted from zero. Year number zero began on a Monday.
+abbrev pub day_in : rule-Day → ℕ → ℤ
+day_in (rule-Day.Julian day) year = pos day -ℤ pos 1 +ℤ pos (cond (is_leap year && leb 60 day) 1 0)
+day_in (rule-Day.Ordinal day) _ = pos day
+day_in (rule-Day.Week month week weekday) year =
+  let start = month_start (is_leap year) month in
+  let first = (year_start year + start + 1) % 7 in
+  let found = start + (weekday + 7 - first) % 7 + week * 7 in
+  pos found -ℤ pos (cond (leb (month_start (is_leap year) (month + 1) + 7) found) 14 7)
+
+abbrev pub moment : rule-Switch → ℕ → ℤ → ℤ
+moment it year offset = (pos (year_start year) +ℤ day_in it.day year) *ℤ pos 86400 +ℤ it.time -ℤ offset
+
+abbrev pub is_moment : ℤ → Bool
+is_moment value = leb_ℤ (neg_ℤ (pos 1000000000000)) value && leb_ℤ value (pos 1000000000000)
+
+abbrev pub standard_year : ℕ → ℤ → ℕ
+standard_year at offset = year_at (positive_part (pos at +ℤ offset) / 86400)
+
+-- South of the equator, daylight saving time holds from its start past new year.
+abbrev pub is_daylight : ℤ → ℤ → ℤ → Bool
+is_daylight at start end =
+  cond (ltb_ℤ start end) (leb_ℤ start at && ltb_ℤ at end) (ltb_ℤ at end || leb_ℤ start at)
+
+abbrev pub summer_kind : rule-Kind → rule-Daylight → ℤ → rule-Kind
+summer_kind standard summer utc =
+  let at = place utc in
+  let year = standard_year at standard.offset in
+  cond (is_daylight (pos at) (moment summer.start year standard.offset) (moment summer.end year summer.kind.offset))
+    summer.kind standard
+
+abbrev pub rule_kind : rule-Rule → ℤ → rule-Kind
+rule_kind it utc = elim it.daylight [ None ↦ it.standard | Some summer ↦ summer_kind it.standard summer utc ]
+
+abbrev pub sooner : ℤ → Option ℤ → ℤ → Option ℤ
+sooner at best found = cond (leb_ℤ found at) best
+  (elim best [ None ↦ Some found | Some other ↦ cond (leb_ℤ other found) (Some other) (Some found) ])
+
+abbrev pub each_moment : Option ℤ → Bool
+each_moment best = elim best [ None ↦ true | Some found ↦ is_moment found ]
+
+abbrev pub year_changes : ℤ → rule-Daylight → ℤ → Option ℤ → ℕ → Option ℤ
+year_changes standard summer at best year =
+  sooner at (sooner at best (moment summer.start year standard)) (moment summer.end year summer.kind.offset)
+
+abbrev pub in_i64 : ℤ → Option ℤ
+in_i64 value = cond (in_word value) (Some value) None
+
+abbrev pub summer_next : rule-Kind → rule-Daylight → ℤ → Option ℤ
+summer_next standard summer utc =
+  let at = place utc in
+  let year = standard_year at standard.offset in
+  let look = year_changes standard.offset summer (pos at) in
+  elim (look (look (look None year) (year + 1)) (year + 2)) [
+    None ↦ None
+  | Some found ↦ in_i64 (utc +ℤ (found -ℤ pos at)) ]
+
+abbrev pub rule_next : rule-Rule → ℤ → Option ℤ
+rule_next it utc = elim it.daylight [ None ↦ None | Some summer ↦ summer_next it.standard summer utc ]
+
+-- ---- Reading a rule
+
+abbrev pub Read : Type 0 → Type 0
+Read A = Result (A × ℕ) rule-RuleError
+
+abbrev pub wrong : {A : Type 0} → ℕ → Result A rule-RuleError
+wrong at = Err (record { at = at })
+
+abbrev pub expect : ℕ → Text → ℕ → Result ℕ rule-RuleError
+expect wanted bytes at = cond (eqb (byte_at bytes at) wanted) (Ok (next bytes at)) (wrong at)
+
+abbrev pub advance : Text → ℕ → ℕ → ℕ
+advance bytes at count = cond (leb at (length bytes) && leb count (length bytes - at)) (at + count) (length bytes)
+
+abbrev pub in_name : ℕ → Bool → Bool
+in_name byte is_quoted = is_letter byte || (is_quoted && (is_digit byte || eqb byte 43 || eqb byte 45))
+
+abbrev pub name_size : Bool → Text → ℕ
+name_size _ [] = 0
+name_size is_quoted (byte ∷ rest) = cond (in_name byte is_quoted) (1 + name_size is_quoted rest) 0
+
+-- 60 is <, and 62 is >.
+abbrev pub name : Text → ℕ → Read Text
+name bytes at =
+  let is_quoted = eqb (byte_at bytes at) 60 in
+  let start = cond is_quoted (next bytes at) at in
+  let rest = drop start bytes in
+  let size = name_size is_quoted rest in
+  let end = advance bytes start size in
+  let text = spelling (take size rest) in
+  cond (ltb size 3) (wrong at)
+    (cond is_quoted (then_ok (expect 62 bytes end) (λ past. Ok (text, past))) (Ok (text, end)))
+
+abbrev pub more : Text → ℕ × ℕ → ℕ × ℕ
+more bytes (value, at) =
+  let byte = byte_at bytes at in
+  cond (is_digit byte) (value * 10 + (byte - 48), next bytes at) (value, at)
+
+abbrev pub number : Text → ℕ → ℕ → Read ℕ
+number bytes at most =
+  let first = byte_at bytes at in
+  let found = more bytes (more bytes (first - 48, next bytes at)) in
+  cond (is_digit first) (cond (ltb most found.0) (wrong at) (Ok found)) (wrong at)
+
+abbrev pub part : Text → ℕ → Read ℕ
+part bytes at = cond (eqb (byte_at bytes at) 58) (number bytes (next bytes at) 59) (Ok (0, at))
+
+abbrev pub signed : ℕ → ℕ → ℤ
+signed sign total = cond (eqb sign 45) (neg_ℤ (pos total)) (pos total)
+
+abbrev pub clock : Text → ℕ → ℕ → Read ℤ
+clock bytes at most =
+  let sign = byte_at bytes at in
+  let start = cond (eqb sign 43 || eqb sign 45) (next bytes at) at in
+  then_ok (number bytes start most) (λ hours.
+    then_ok (part bytes hours.1) (λ minutes.
+      then_ok (part bytes minutes.1) (λ seconds.
+        Ok (signed sign (hours.0 * 3600 + minutes.0 * 60 + seconds.0), seconds.1))))
+
+abbrev pub is_clock : ℤ → Bool
+is_clock value = leb_ℤ (neg_ℤ (pos 604800)) value && leb_ℤ value (pos 604800)
+
+abbrev pub offset_zone : Text → Text → ℕ → Bool → Read rule-Kind
+offset_zone bytes text at daylight =
+  then_ok (clock bytes at 24) (λ west. Ok (record { offset = neg_ℤ west.0; daylight = daylight; name = text }, west.1))
+
+abbrev pub in_int : ℤ → Bool
+in_int value = leb_ℤ (neg_ℤ (pos 2147483648)) value && leb_ℤ value (pos 2147483647)
+
+-- Without an offset of its own, daylight saving time is an hour ahead.
+abbrev pub hour_ahead : Text → ℕ → Bool → ℤ → Read rule-Kind
+hour_ahead text at daylight standard =
+  cond (in_int (standard +ℤ pos 3600)) (Ok (record { offset = standard +ℤ pos 3600; daylight = daylight; name = text }, at)) (wrong at)
+
+abbrev pub zone : Text → ℕ → Bool → Option ℤ → Read rule-Kind
+zone bytes at daylight None = then_ok (name bytes at) (λ found. offset_zone bytes found.0 found.1 daylight)
+zone bytes at daylight (Some standard) = then_ok (name bytes at) (λ found.
+  cond (eqb (byte_at bytes found.1) 44) (hour_ahead found.0 found.1 daylight standard) (offset_zone bytes found.0 found.1 daylight))
+
+abbrev pub week : Text → ℕ → Read rule-Day
+week bytes at =
+  then_ok (number bytes at 12) (λ month.
+    then_ok (expect 46 bytes month.1) (λ start.
+      then_ok (number bytes start 5) (λ found.
+        cond (eqb month.0 0) (wrong at) (cond (eqb found.0 0) (wrong start)
+          (then_ok (expect 46 bytes found.1) (λ last.
+            then_ok (number bytes last 6) (λ weekday.
+              Ok (rule-Day.Week month.0 found.0 weekday.0, weekday.1))))))))
+
+abbrev pub julian : Text → ℕ → Read rule-Day
+julian bytes at = then_ok (number bytes at 365) (λ found.
+  cond (eqb found.0 0) (wrong at) (Ok (rule-Day.Julian found.0, found.1)))
+
+-- 77 is M, and 74 is J.
+abbrev pub day : Text → ℕ → Read rule-Day
+day bytes at =
+  let first = byte_at bytes at in
+  cond (eqb first 77) (week bytes (next bytes at))
+    (cond (eqb first 74) (julian bytes (next bytes at))
+      (then_ok (number bytes at 365) (λ found. Ok (rule-Day.Ordinal found.0, found.1))))
+
+abbrev pub switch : Text → ℕ → Read rule-Switch
+switch bytes at = then_ok (day bytes at) (λ found.
+  cond (eqb (byte_at bytes found.1) 47)
+    (then_ok (clock bytes (next bytes found.1) 167) (λ time. Ok (record { day = found.0; time = time.0 }, time.1)))
+    (Ok (record { day = found.0; time = pos 7200 }, found.1)))
+
+abbrev pub summer : Text → rule-Kind → ℕ → Result rule-Rule rule-RuleError
+summer bytes standard at =
+  then_ok (zone bytes at true (Some standard.offset)) (λ kind.
+    then_ok (expect 44 bytes kind.1) (λ first.
+      then_ok (switch bytes first) (λ start.
+        then_ok (expect 44 bytes start.1) (λ second.
+          then_ok (switch bytes second) (λ end.
+            cond (ltb end.1 (length bytes)) (wrong end.1)
+              (Ok (record { standard = standard; daylight = Some (record { kind = kind.0; start = start.0; end = end.0 }) })))))))
+
+abbrev pub parse_rule : Text → Result rule-Rule rule-RuleError
+parse_rule bytes = then_ok (zone bytes 0 false None) (λ standard.
+  cond (leb (length bytes) standard.1) (Ok (record { standard = standard.0; daylight = None })) (summer bytes standard.0 standard.1))

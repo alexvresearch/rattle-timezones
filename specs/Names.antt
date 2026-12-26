@@ -1,0 +1,31 @@
+-- Zones by name.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Cmp use text_eq
+from Rattle.timezones.specs.Bytes use Text
+from Rattle.timezones.specs.Files use read_zone
+from Rattle.timezones.types use file-FileError, zone-Zone
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleOwnership.References use RefValue
+from native.List use get_elem?
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- The number beside the first equal name.
+abbrev pub find : Text → List (RefValue Text × ℕ) → Option ℕ
+find _ [] = None
+find name (entry ∷ rest) = cond (text_eq entry.0.now name) (Some entry.1) (find name rest)
+
+abbrev pub good : Result zone-Zone file-FileError → Option zone-Zone
+good (Ok zone) = Some zone
+good (Err _) = None
+
+abbrev pub read_at : List (RefValue Text) → ℕ → Option zone-Zone
+read_at files number = elim (get_elem? files number) [ Some file ↦ good (read_zone file.now) | None ↦ None ]
+
+abbrev pub lookup : Text → List (RefValue Text × ℕ) → List (RefValue Text) → Option zone-Zone
+lookup name names files = elim (find name names) [ Some number ↦ read_at files number | None ↦ None ]
+
+-- A contract can't name the tables in the library, so it only says that there are such tables.
+abbrev pub FromTable : Text → Option zone-Zone → Type 0
+FromTable name result = (names : List (RefValue Text × ℕ)) × (files : List (RefValue Text)) × (result ≡ lookup name names files)

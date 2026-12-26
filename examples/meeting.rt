@@ -1,0 +1,13 @@
+//! One meeting on the clocks of four cities.
+
+use timezones::{Choice, DateTime, Stamp, Zone};
+
+fn main() {
+    let reading = DateTime::parse("2026-10-28T09:30:00").unwrap();
+    let start = Zone::named("America/New_York").unwrap().to_utc(reading.seconds().unwrap(), Choice::Only).unwrap();
+    for name in ["America/New_York", "Europe/London", "Asia/Kolkata", "Australia/Lord_Howe"] {
+        let zone = Zone::named(name).unwrap();
+        let stamp = Stamp { utc: start, offset: zone.offset_at(start) };
+        println!("{} {}", stamp.to_text().unwrap(), name);
+    }
+}

@@ -1,0 +1,49 @@
+//! Zones by name, from a copy of the IANA database in the library.
+
+use crate::data::{files, names};
+use crate::bytes::pick;
+use crate::zone::Zone;
+
+ghost { from native.List use length };
+ghost { from std.Path use ◌≡◌ };
+
+/// The number that goes with a name.
+fn find(names: &[(&str, usize)], name: &str) -> Option<usize>
+    ensures { result ≡ specs.find name.now names.now }
+{
+    for (other, number) in names {
+        if *other == name { return Some(*number); }
+    }
+    None
+}
+
+fn read_at(files: &[&[u8]], number: usize) -> Option<Zone>
+    ensures { result ≡ specs.read_at files.now number }
+{
+    match pick(files, number) { Some(file) => Zone::read(file).ok(), None => None }
+}
+
+fn lookup(names: &[(&str, usize)], files: &[&[u8]], name: &str) -> Option<Zone>
+    ensures { result ≡ specs.lookup name.now names.now files.now }
+{
+    match find(names, name) { Some(number) => read_at(files, number), None => None }
+}
+
+impl Zone {
+    /// A zone of the IANA database by its name, such as `Europe/Paris`. Old
+    /// names such as `Asia/Calcutta` work too. Capitals matter.
+    pub fn named(name: &str) -> Option<Zone>
+        ensures { specs.FromTable name.now result }
+    {
+        lookup(names(), files(), name)
+    }
+}
+
+/// The name of every zone, in the order of their bytes.
+pub fn zone_names() -> Vec<&'static str>
+    ensures { length result ≡ 597 }
+{
+    let mut output = Vec::new();
+    for (name, _) in names() { output.push(*name); }
+    output
+}

@@ -1,81 +1,12 @@
-from RattleGenerated.Prelude use Ok, ThisTarget
+from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
-use Rattle.timezones.crate.needs {𝓁} as goal
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌
+pub mod Bytes
+pub mod Zones
+from Rattle.timezones.crate.needs use names-impl-Zone-named-returns-goal
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from Rattle.core.specs.Numbers.Int use Fits
-from Rattle.timezones.specs use
-    first_candidate, format_offset, last_candidate, local, offset_bounds, parse_offset, recorded_utc
-from Rattle.timezones.types use LocalTime, OffsetBounds
-from RattleIntegers.Integer use eqb_ℤ, leb_ℤ, ltb_ℤ, negsuc, pos, ℤ, ◌-ℤ◌, ◌≤ℤ◌
-from native.List use get_elem?-eq-get_or
-from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
-from std.List use List, [], append_assoc, ◌∷◌
-from std.Path use ◌≡◌
+from std.List use append-nil, append_assoc
 
-pub ruleset default_tactic = (auto)
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
 
-abbrev pub supplied : ℤ → List ℤ → Bool
-supplied _ [] = false
-supplied value (x ∷ rest) = eqb_ℤ value x || supplied value rest
-
--- At each step the offset lies either in the bounds already accumulated
--- or in the remaining input. This also accounts for unreferenced types.
-contains_offset : (low high : ℤ) (offsets : List ℤ) (bounds : OffsetBounds) (value : ℤ)
-    → offset_bounds low high offsets ≡ Ok bounds
-    → ((leb_ℤ low value && leb_ℤ value high) || supplied value offsets) ≡ true
-    → bounds.smallest ≤ℤ value × value ≤ℤ bounds.largest
-contains_offset low high [] bounds value formed present = (grind, grind)
-contains_offset low high (x ∷ rest) bounds value formed present =
-    contains_offset (cond (ltb_ℤ x low) x low) (cond (ltb_ℤ high x) x high) rest bounds value
-      (grind only formed) (grind only present)
-
--- Every representable inverse for a supplied offset is in the exact window
--- checked by zone_resolve, even if an endpoint had to saturate.
-pub candidate_inside : (initial : ℤ) (offsets : List ℤ) (bounds : OffsetBounds) (value seconds : ℤ)
-    → offset_bounds initial initial offsets ≡ Ok bounds
-    → supplied value offsets ≡ true
-    → Fits 64 (seconds -ℤ value)
-    → first_candidate bounds seconds ≤ℤ (seconds -ℤ value) × (seconds -ℤ value) ≤ℤ last_candidate bounds seconds
-candidate_inside initial offsets bounds value seconds formed present fits =
-    let inside = contains_offset initial initial offsets bounds value formed (grind only present) in
-    (grind only (inside.1, fits), grind only (inside.0, fits))
-
-pub read_offset-returns : goal.read_offset-returns-goal
-read_offset-returns known =
-    let at = known.element-offsets.is in
-    let same = get_elem?-eq-get_or known.args.offsets.now (pos 0) (at_bound known.args.offsets.now known.args.index at) in
-    grind only (same, at)
-
-pub read_instant-returns : goal.read_instant-returns-goal
-read_instant-returns known =
-    let at = known.element-instants.is in
-    let same = get_elem?-eq-get_or known.args.instants.now (pos 0) (at_bound known.args.instants.now known.args.index at) in
-    grind only (same, at)
-
-pub read_byte-returns : goal.read_byte-returns-goal
-read_byte-returns known =
-    let at = known.element-bytes.is in
-    let same = get_elem?-eq-get_or known.args.bytes.now 0 (at_bound known.args.bytes.now known.args.index at) in
-    grind only (same, at)
-
--- Recording the offset makes forward conversion reversible even in a fold.
-pub recorded_utc_inverse : (utc offset : ℤ) (reading : LocalTime)
-    → Fits 64 utc
-    → local utc (Ok offset) ≡ Ok reading
-    → recorded_utc reading ≡ Ok utc
-recorded_utc_inverse utc offset reading fits converted = grind
-
--- Every field the writer accepts denotes the original number of seconds.
-pub read_formatted : (offset : ℤ) (text : List ℕ)
-    → format_offset offset ≡ Ok text
-    → parse_offset text ≡ Ok offset
-read_formatted (pos n) text written = grind
-read_formatted (negsuc n) text written = grind
-
-pub push_digits-returns : goal.push_digits-returns-goal
-push_digits-returns known =
-    let value = known.args.value in
-    let joined = append_assoc known.args.text.old [ 48 + value / 10 ] [ 48 + value % 10 ] in
-    grind only (known.requires.pair, known.push.ensures.value, known.push-2.ensures.value, joined)
+pub names-impl-Zone-named-returns : names-impl-Zone-named-returns-goal {𝓁}
+names-impl-Zone-named-returns known = (known.names.result.now, known.files.result.now, grind auto)

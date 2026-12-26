@@ -1,0 +1,136 @@
+-- Dates, times and offsets as text.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from Rattle.core.specs.Numbers.Decimal use of_integer
+from Rattle.timezones.specs.Bytes use Text, byte_at, is_digit
+from Rattle.timezones.specs.Calendar use checked, in_word, is_valid, seconds_in, seconds_of
+from Rattle.timezones.specs.Rules use then_ok
+from Rattle.timezones.types use calendar-DateTime, text-Stamp, text-TextError
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIntegers.Integer use leb_ℤ, ltb_ℤ, magnitude, neg_ℤ, pos, ℤ, ◌+ℤ◌, ◌-ℤ◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub Parsed : Type 0 → Type 0
+Parsed A = Result A text-TextError
+
+abbrev pub digits_after : ℕ → Text → Parsed ℕ
+digits_after value [] = Ok value
+digits_after value (byte ∷ rest) =
+  let more = value * 10 + (byte - 48) in
+  cond (is_digit byte) (cond (ltb 999999999999 more) (Err text-TextError.Value) (digits_after more rest)) (Err text-TextError.Form)
+
+abbrev pub digits : Text → Parsed ℕ
+digits bytes = cond (eqb (length bytes) 0) (Err text-TextError.Form) (digits_after 0 bytes)
+
+abbrev pub pair : Text → ℕ → Parsed ℕ
+pair bytes at =
+  let tens = byte_at bytes at in
+  let units = byte_at bytes (at + 1) in
+  cond (is_digit tens && is_digit units) (Ok ((tens - 48) * 10 + (units - 48))) (Err text-TextError.Form)
+
+-- 43 is +, and 45 is -.
+abbrev pub is_sign : ℕ → Bool
+is_sign byte = eqb byte 43 || eqb byte 45
+
+abbrev pub signed_by : ℕ → ℕ → ℤ
+signed_by sign value = cond (eqb sign 45) (neg_ℤ (pos value)) (pos value)
+
+abbrev pub year : Text → Parsed ℤ
+year bytes = cond (eqb (length bytes) 4) (then_ok (digits bytes) (λ value. Ok (pos value)))
+  (cond (leb 6 (length bytes) && leb (length bytes) 13 && is_sign (byte_at bytes 0))
+    (then_ok (digits (drop 1 bytes)) (λ value. Ok (signed_by (byte_at bytes 0) value)))
+    (Err text-TextError.Form))
+
+abbrev pub valid : calendar-DateTime → Parsed calendar-DateTime
+valid it = elim (checked it) [ Some reading ↦ Ok reading | None ↦ Err text-TextError.Value ]
+
+-- 84 is T, 32 is a space, and 58 is a colon.
+abbrev pub has_marks : Text → Bool
+has_marks bytes = eqb (length bytes) 15 && eqb (byte_at bytes 0) 45 && eqb (byte_at bytes 3) 45
+  && (eqb (byte_at bytes 6) 84 || eqb (byte_at bytes 6) 32) && eqb (byte_at bytes 9) 58 && eqb (byte_at bytes 12) 58
+
+abbrev pub date_rest : Text → ℤ → Parsed calendar-DateTime
+date_rest bytes year = cond (has_marks bytes)
+  (then_ok (pair bytes 1) (λ month. then_ok (pair bytes 4) (λ day. then_ok (pair bytes 7) (λ hour.
+    then_ok (pair bytes 10) (λ minute. then_ok (pair bytes 13) (λ second.
+      valid (record { year = year; month = month; day = day; hour = hour; minute = minute; second = second })))))))
+  (Err text-TextError.Form)
+
+abbrev pub date_time : Text → Parsed calendar-DateTime
+date_time bytes = cond (ltb (length bytes) 19) (Err text-TextError.Form)
+  (then_ok (year (take (length bytes - 15) bytes)) (λ year. date_rest (drop (length bytes - 15) bytes) year))
+
+-- The minus sign with zero stands for an offset that isn't known.
+abbrev pub offset_of_parts : ℕ → ℕ → ℕ → Parsed ℤ
+offset_of_parts sign hours minutes =
+  cond (ltb 23 hours || ltb 59 minutes) (Err text-TextError.Value)
+    (cond (eqb sign 45 && eqb (hours * 3600 + minutes * 60) 0) (Err text-TextError.Unknown) (Ok (signed_by sign (hours * 3600 + minutes * 60))))
+
+-- 90 and 122 are Z and z.
+abbrev pub offset : Text → Parsed ℤ
+offset bytes =
+  let sign = byte_at bytes 0 in
+  cond (eqb (length bytes) 1 && (eqb sign 90 || eqb sign 122)) (Ok (pos 0))
+    (cond (eqb (length bytes) 6 && is_sign sign && eqb (byte_at bytes 3) 58)
+      (then_ok (pair bytes 1) (λ hours. then_ok (pair bytes 4) (λ minutes. offset_of_parts sign hours minutes)))
+      (Err text-TextError.Form))
+
+abbrev pub two_digits : ℕ → Text
+two_digits value = [ 48 + value / 10, 48 + value % 10 ]
+
+abbrev pub offset_text : ℤ → Option Text
+offset_text offset =
+  let seconds = magnitude offset in
+  cond (ltb seconds 86400 && eqb (seconds % 60) 0)
+    (Some (cond (eqb seconds 0) [ 90 ]
+      ([ cond (ltb_ℤ offset (pos 0)) 45 43 ] ++ two_digits (seconds / 3600) ++ [ 58 ] ++ two_digits (seconds / 60 % 60))))
+    None
+
+abbrev pub offset_size : Text → ℕ
+offset_size bytes = cond (eqb (length bytes) 0) 6
+  (let last = byte_at bytes (length bytes - 1) in cond (eqb last 90 || eqb last 122) 1 6)
+
+abbrev pub stamp_at : ℤ → ℤ → Parsed text-Stamp
+stamp_at local offset = cond (in_word (local -ℤ offset)) (Ok (record { utc = local -ℤ offset; offset = offset })) (Err text-TextError.Range)
+
+abbrev pub stamp_of : calendar-DateTime → ℤ → Parsed text-Stamp
+stamp_of reading offset = elim (seconds_in reading) [ Some local ↦ stamp_at local offset | None ↦ Err text-TextError.Range ]
+
+abbrev pub parse_stamp : Text → Parsed text-Stamp
+parse_stamp bytes =
+  let size = offset_size bytes in
+  cond (ltb (length bytes) size) (Err text-TextError.Form)
+    (then_ok (date_time (take (length bytes - size) bytes)) (λ reading.
+      then_ok (offset (drop (length bytes - size) bytes)) (λ ahead. stamp_of reading ahead)))
+
+abbrev pub zero_if : Bool → Text
+zero_if is = cond is [ 48 ] []
+
+abbrev pub year_text : ℤ → Text
+year_text year =
+  let size = magnitude year in
+  cond (leb_ℤ (pos 0) year && leb_ℤ year (pos 9999)) (two_digits (size / 100) ++ two_digits (size % 100))
+    ([ cond (ltb_ℤ year (pos 0)) 45 43 ] ++ zero_if (ltb size 10000) ++ zero_if (ltb size 1000) ++ zero_if (ltb size 100) ++ zero_if (ltb size 10)
+      ++ of_integer (pos size))
+
+abbrev pub part_text : ℕ → ℕ → Text
+part_text mark value = [ mark ] ++ two_digits value
+
+abbrev pub date_text : calendar-DateTime → Text
+date_text it = year_text it.year ++ part_text 45 (it.month % 100) ++ part_text 45 (it.day % 100) ++ part_text 84 (it.hour % 100)
+  ++ part_text 58 (it.minute % 100) ++ part_text 58 (it.second % 100)
+
+abbrev pub has_text : text-Stamp → Bool
+has_text it = elim (offset_text it.offset) [ Some _ ↦ in_word (it.utc +ℤ it.offset) | None ↦ false ]
+
+-- The text shows the date and time that a clock with this offset has, and then the offset.
+abbrev pub Shows : text-Stamp → Text → Type 0
+Shows it text = (reading : calendar-DateTime) × (is_valid reading ≡ true) × (seconds_of reading ≡ it.utc +ℤ it.offset)
+  × (Some text ≡ elim (offset_text it.offset) [ Some tail ↦ Some (date_text reading ++ tail) | None ↦ None ])
+
+abbrev pub StampText : text-Stamp → Option Text → Type 0
+StampText it (Some text) = Shows it text
+StampText it None = has_text it ≡ false

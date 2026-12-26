@@ -15,15 +15,14 @@ compile() {
             for dep in core os access heap global alloc std; do
                 set -- "$@" "$dep=$RATTLE_HOME/lib/std/$dep/$dep.rti"
             done
-            rattle "$@" "timezones=$PWD/src/lib.rt,core,os,std" \
-                "app=$PWD/$main,core,os,std,timezones" >&2
+            rattle "$@" "timezones=$PWD/src/lib.rt,core,os,std" "app=$PWD/$main,core,os,std,timezones" >&2
             exec timeout -k 3s 120s "$PWD/app"
         ' sh "$1"
 }
 
 case "${1-example}" in
     example) compile examples/quickstart.rt ;;
-    test) compile tests/main.rt; compile tests/tzif.rt; compile tests/offsets.rt ;;
+    test) for file in tests/*.rt; do compile "$file"; done ;;
     prove)
         if [ -n "${RATTLE_SOURCE-}" ]; then
             prove_from_source //:timezones
