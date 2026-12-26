@@ -135,22 +135,51 @@ pub enum ZoneError {
     Overflow,
 }
 
+/// Which UTC instant to take when a local reading occurs more than once.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Ambiguity {
+    Earliest,
+    Latest,
+    Reject,
+}
+
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum LocalError {
+    /// No UTC instant maps to this local second.
+    Gap,
+    /// More than one instant matched and the caller chose Reject.
+    Ambiguous,
+    /// Incomplete UTC coverage, arithmetic overflow or a table error.
+    Lookup(ZoneError),
+}
+
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+struct OffsetBounds {
+    smallest: i32,
+    largest: i32,
+}
+
 /// A decoded transition table with optional UTC coverage bounds.
 #[derive(Clone, Debug, Drop, PartialEq, Eq)]
 pub struct Zone {
     initial: i32,
+    bounds: OffsetBounds,
     transitions: Vec<Transition>,
     start: Option<i64>,
     end: Option<i64>,
 }
 
-fn valid_offsets(offsets: &[i32]) -> bool
-    ensures { result ≡ specs.valid_offsets offsets.now }
+fn offset_bounds(offsets: &[i32], initial: i32) -> Result<OffsetBounds, ZoneError>
+    ensures { result ≡ specs.offset_bounds initial initial offsets.now }
 {
+    let mut smallest = initial;
+    let mut largest = initial;
     for offset in offsets {
-        if *offset == i32::MIN { return false; }
+        if *offset == i32::MIN { return Err(ZoneError::InvalidOffset); }
+        if *offset < smallest { smallest = *offset; }
+        if *offset > largest { largest = *offset; }
     }
-    true
+    Ok(OffsetBounds { smallest, largest })
 }
 
 fn read_offset(offsets: &[i32], index: usize) -> i32
@@ -166,8 +195,8 @@ pub fn transition_table(offsets: &[i32], changes: &[TypeChange]) -> Result<Zone,
     ensures { result ≡ specs.table offsets.now changes.now }
 {
     if offsets.is_empty() || offsets.len() > 256 { return Err(ZoneError::TypeCount); }
-    if !valid_offsets(offsets) { return Err(ZoneError::InvalidOffset); }
     let initial = read_offset(offsets, 0);
+    let bounds = offset_bounds(offsets, initial)?;
     let mut transitions = Vec::new();
     let mut previous = None;
     for change in changes {
@@ -180,7 +209,7 @@ pub fn transition_table(offsets: &[i32], changes: &[TypeChange]) -> Result<Zone,
         transitions.push(Transition { at: change.at, offset });
         previous = Some(change.at);
     }
-    Ok(Zone { initial, transitions, start: None, end: previous })
+    Ok(Zone { initial, bounds, transitions, start: None, end: previous })
 }
 
 /// Declare coverage for a complete table over the nonempty UTC range [start, end).
@@ -196,7 +225,39 @@ pub fn bounded_transition_table(offsets: &[i32], changes: &[TypeChange],
     Ok(zone)
 }
 
+fn read_instant(instants: &[i64], index: usize) -> i64
+    requires inside { index < length instants.now }
+    ensures { result ≡ get_or instants.now index (pos 0) }
+{
+    instants[index]
+}
+
 impl Zone {
+    /// Convert a local second to UTC, applying the policy only to repeated readings.
+    /// All possible offsets must be supplied, including any just outside coverage.
+    /// If their candidate window crosses either bound, return Lookup(ZoneError::OutsideRange).
+    pub fn to_utc(&self, local: i64, ambiguity: Ambiguity) -> Result<i64, LocalError>
+        ensures { result ≡ specs.to_utc self.now local ambiguity }
+    {
+        // Subtracting the greatest offset gives the first possible UTC instant.
+        // Clip only at integer limits. The resolver still checks actual overflow.
+        let first = local.saturating_sub(self.bounds.largest as i64);
+        let last = local.saturating_sub(self.bounds.smallest as i64);
+        let instants = match self.resolve_local_in(local, first, last) {
+            Ok(matches) => matches,
+            Err(error) => return Err(LocalError::Lookup(error)),
+        };
+        if instants.is_empty() { return Err(LocalError::Gap); }
+        match ambiguity {
+            Ambiguity::Earliest => Ok(read_instant(&instants, 0)),
+            Ambiguity::Latest => Ok(read_instant(&instants, instants.len() - 1)),
+            Ambiguity::Reject => {
+                if instants.len() > 1 { return Err(LocalError::Ambiguous); }
+                Ok(read_instant(&instants, 0))
+            }
+        }
+    }
+
     /// Find matching UTC seconds in the inclusive window first..=last, earliest first.
     /// Both ends must be covered. An empty result applies only to this window.
     /// At an i64 limit, an inverse beyond that limit gives Overflow if no match fits.

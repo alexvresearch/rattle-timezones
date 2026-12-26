@@ -250,6 +250,14 @@ def read_years(data: bytes, first_year: int, end_year: int) -> BoundedTable:
             if offset not in offsets:
                 offsets.append(offset)
             changes.append((at, offsets.index(offset)))
+    # A fold can straddle either cut. Keep the full range of supplied offsets
+    # for Zone.to_utc without changing type zero or any transition index.
+    candidates = set(table.offsets)
+    candidates.add(initial)
+    candidates.update(offset for _, offset in events)
+    for offset in (min(candidates), max(candidates)):
+        if offset not in offsets:
+            offsets.append(offset)
     if len(offsets) > 256 or len(changes) > MAX_TRANSITIONS:
         raise Unsupported("too many time types or transitions in the requested UTC years")
     return BoundedTable(tuple(offsets), tuple(changes), start, end)

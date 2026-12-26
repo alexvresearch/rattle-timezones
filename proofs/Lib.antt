@@ -1,15 +1,53 @@
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use Ok, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.timezones.crate.needs {𝓁} as goal
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from RattleIntegers.Integer use pos
+from Rattle.core.specs.Numbers.Int use Fits
+from Rattle.timezones.specs use first_candidate, last_candidate, offset_bounds
+from Rattle.timezones.types use OffsetBounds
+from RattleIntegers.Integer use eqb_ℤ, leb_ℤ, ltb_ℤ, pos, ℤ, ◌-ℤ◌, ◌≤ℤ◌
 from native.List use get_elem?-eq-get_or
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
 
 pub ruleset default_tactic = (auto)
+
+abbrev pub supplied : ℤ → List ℤ → Bool
+supplied _ [] = false
+supplied value (x ∷ rest) = eqb_ℤ value x || supplied value rest
+
+-- At each step the offset lies either in the bounds already accumulated
+-- or in the remaining input. This also accounts for unreferenced types.
+contains_offset : (low high : ℤ) (offsets : List ℤ) (bounds : OffsetBounds) (value : ℤ)
+    → offset_bounds low high offsets ≡ Ok bounds
+    → ((leb_ℤ low value && leb_ℤ value high) || supplied value offsets) ≡ true
+    → bounds.smallest ≤ℤ value × value ≤ℤ bounds.largest
+contains_offset low high [] bounds value formed present = (grind, grind)
+contains_offset low high (x ∷ rest) bounds value formed present =
+    contains_offset (cond (ltb_ℤ x low) x low) (cond (ltb_ℤ high x) x high) rest bounds value
+      (grind only formed) (grind only present)
+
+-- Every representable inverse for a supplied offset is in the exact window
+-- checked by zone_resolve, even if an endpoint had to saturate.
+pub candidate_inside : (initial : ℤ) (offsets : List ℤ) (bounds : OffsetBounds) (value seconds : ℤ)
+    → offset_bounds initial initial offsets ≡ Ok bounds
+    → supplied value offsets ≡ true
+    → Fits 64 (seconds -ℤ value)
+    → first_candidate bounds seconds ≤ℤ (seconds -ℤ value) × (seconds -ℤ value) ≤ℤ last_candidate bounds seconds
+candidate_inside initial offsets bounds value seconds formed present fits =
+    let inside = contains_offset initial initial offsets bounds value formed (grind only present) in
+    (grind only (inside.1, fits), grind only (inside.0, fits))
 
 pub read_offset-returns : goal.read_offset-returns-goal
 read_offset-returns known =
     let at = known.element-offsets.is in
     let same = get_elem?-eq-get_or known.args.offsets.now (pos 0) (at_bound known.args.offsets.now known.args.index at) in
+    grind only (same, at)
+
+pub read_instant-returns : goal.read_instant-returns-goal
+read_instant-returns known =
+    let at = known.element-instants.is in
+    let same = get_elem?-eq-get_or known.args.instants.now (pos 0) (at_bound known.args.instants.now known.args.index at) in
     grind only (same, at)

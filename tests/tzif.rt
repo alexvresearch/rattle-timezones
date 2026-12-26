@@ -1,4 +1,89 @@
-use timezones::{LocalTime, TypeChange, ZoneError, bounded_transition_table, transition_table};
+use timezones::{Ambiguity, LocalError, LocalTime, TypeChange, ZoneError,
+                bounded_transition_table, transition_table};
+
+fn new_york() {
+    let changes = [
+        TypeChange { at: 1710054000, index: 1 },
+        TypeChange { at: 1730613600, index: 0 },
+    ];
+    let zone = bounded_transition_table(&[-18000, -14400], &changes, 1704067200, 1735689600).unwrap();
+    // Local 01:00 on 3 November 2024 occurs twice, exactly an hour apart.
+    let local = 1730595600;
+    assert_eq!(zone.to_utc(local, Ambiguity::Earliest), Ok(1730610000));
+    assert_eq!(zone.to_utc(local, Ambiguity::Latest), Ok(1730613600));
+    assert_eq!(zone.to_utc(local, Ambiguity::Reject), Err(LocalError::Ambiguous));
+    assert_eq!(zone.to_utc(1730599199, Ambiguity::Reject), Err(LocalError::Ambiguous));
+    assert_eq!(zone.to_utc(1730599200, Ambiguity::Reject), Ok(1730617200));
+
+    // The entire hour from 02:00 to 03:00 on 10 March is skipped.
+    assert_eq!(zone.to_utc(1710035999, Ambiguity::Reject), Ok(1710053999));
+    assert_eq!(zone.to_utc(1710036000, Ambiguity::Earliest), Err(LocalError::Gap));
+    assert_eq!(zone.to_utc(1710037800, Ambiguity::Reject), Err(LocalError::Gap));
+    assert_eq!(zone.to_utc(1710039599, Ambiguity::Latest), Err(LocalError::Gap));
+    assert_eq!(zone.to_utc(1710039600, Ambiguity::Reject), Ok(1710054000));
+}
+
+fn half_hour_and_multiple_matches() {
+    // Australia/Lord_Howe in 1986. In March clocks went back from 02:00 to 01:30.
+    let changes = [
+        TypeChange { at: 511282800, index: 1 },
+        TypeChange { at: 530033400, index: 0 },
+    ];
+    let island = bounded_transition_table(&[39600, 37800], &changes, 504921600, 536457600).unwrap();
+    assert_eq!(island.to_utc(511320600, Ambiguity::Earliest), Ok(511281000));
+    assert_eq!(island.to_utc(511320600, Ambiguity::Latest), Ok(511282800));
+    assert_eq!(island.to_utc(511322400, Ambiguity::Reject), Ok(511284600));
+    assert_eq!(island.to_utc(530071200, Ambiguity::Reject), Err(LocalError::Gap));
+    assert_eq!(island.to_utc(530073000, Ambiguity::Reject), Ok(530033400));
+
+    let folds = [TypeChange { at: 5401, index: 1 }, TypeChange { at: 7201, index: 2 }];
+    let triple = bounded_transition_table(&[3600, 1800, 0], &folds, 5400, 9001).unwrap();
+    assert_eq!(triple.resolve_local_in(9000, 5400, 9000), Ok(vec![5400, 7200, 9000]));
+    assert_eq!(triple.to_utc(9000, Ambiguity::Earliest), Ok(5400));
+    assert_eq!(triple.to_utc(9000, Ambiguity::Latest), Ok(9000));
+    assert_eq!(triple.to_utc(9000, Ambiguity::Reject), Err(LocalError::Ambiguous));
+}
+
+fn local_coverage() {
+    // Both cuts may hide a second occurrence. A match inside the table is insufficient.
+    let zone = bounded_transition_table(&[3600, 0, 7200], &[], 0, 10000).unwrap();
+    let outside = Err(LocalError::Lookup(ZoneError::OutsideRange));
+    assert_eq!(zone.resolve_local_in(7199, 0, 9999), Ok(vec![3599]));
+    assert_eq!(zone.resolve_local_in(10000, 0, 9999), Ok(vec![6400]));
+    for policy in [Ambiguity::Earliest, Ambiguity::Latest, Ambiguity::Reject] {
+        assert_eq!(zone.to_utc(7199, policy), outside);
+        assert_eq!(zone.to_utc(7200, policy), Ok(3600));
+        assert_eq!(zone.to_utc(9999, policy), Ok(6399));
+        assert_eq!(zone.to_utc(10000, policy), outside);
+    }
+    // The final explicit change closes coverage and can still hide a match.
+    let final_change = [TypeChange { at: 100, index: 1 }];
+    let explicit = transition_table(&[0, -1], &final_change).unwrap();
+    assert_eq!(explicit.to_utc(98, Ambiguity::Reject), Ok(98));
+    assert_eq!(explicit.to_utc(99, Ambiguity::Reject), outside);
+    assert_eq!(explicit.to_utc(i64::MAX, Ambiguity::Earliest), outside);
+}
+
+fn local_limits() {
+    let overflow = Err(LocalError::Lookup(ZoneError::Overflow));
+    let east = transition_table(&[i32::MAX], &[]).unwrap();
+    let west = transition_table(&[i32::MIN + 1], &[]).unwrap();
+    assert_eq!(east.to_utc(i64::MIN, Ambiguity::Reject), overflow);
+    assert_eq!(west.to_utc(i64::MAX, Ambiguity::Reject), overflow);
+    assert_eq!(east.to_utc(i64::MIN + 2147483647, Ambiguity::Latest), Ok(i64::MIN));
+    assert_eq!(west.to_utc(i64::MAX - 2147483647, Ambiguity::Earliest), Ok(i64::MAX));
+
+    // Clipping the window must preserve both representable matches and true gaps.
+    let edges = [
+        TypeChange { at: i64::MIN, index: 1 },
+        TypeChange { at: i64::MAX, index: 0 },
+    ];
+    let fold = transition_table(&[2, 1], &edges).unwrap();
+    let skip = transition_table(&[0, 2], &edges).unwrap();
+    assert_eq!(fold.to_utc(i64::MIN + 1, Ambiguity::Reject), Ok(i64::MIN));
+    assert_eq!(fold.to_utc(i64::MIN, Ambiguity::Reject), overflow);
+    assert_eq!(skip.to_utc(i64::MIN + 1, Ambiguity::Reject), Err(LocalError::Gap));
+}
 
 fn bounded() {
     // The final change remains in effect through end - 1.
@@ -26,6 +111,33 @@ fn bounded() {
                Err(ZoneError::Unordered));
 }
 
+// Check automatic selection independently against UTC enumeration.
+fn compare_selection(offsets: &[i32], records: &[TypeChange]) {
+    let zone = bounded_transition_table(offsets, records, -3, 3).unwrap();
+    for local in -6..6 {
+        let mut covered = true;
+        for offset in offsets {
+            let utc = local - (*offset as i64);
+            if utc < -3 || utc >= 3 { covered = false; }
+        }
+        let mut matches = Vec::new();
+        for utc in -3..3 {
+            if zone.to_local(utc).unwrap().seconds == local { matches.push(utc); }
+        }
+        if !covered || matches.is_empty() {
+            let error = if covered { LocalError::Gap } else { LocalError::Lookup(ZoneError::OutsideRange) };
+            for policy in [Ambiguity::Earliest, Ambiguity::Latest, Ambiguity::Reject] {
+                assert_eq!(zone.to_utc(local, policy), Err(error));
+            }
+        } else {
+            let unique = if matches.len() == 1 { Ok(matches[0]) } else { Err(LocalError::Ambiguous) };
+            assert_eq!(zone.to_utc(local, Ambiguity::Reject), unique);
+            assert_eq!(zone.to_utc(local, Ambiguity::Earliest), Ok(matches[0]));
+            assert_eq!(zone.to_utc(local, Ambiguity::Latest), Ok(matches[matches.len() - 1]));
+        }
+    }
+}
+
 // Exhaust small offsets and inclusive windows against the public forward conversion.
 fn compare_forward() {
     let records = [
@@ -36,7 +148,9 @@ fn compare_forward() {
     for initial in -2..3 {
         for middle in -2..3 {
             for last_offset in -2..3 {
-                let zone = transition_table(&[initial, middle, last_offset], &records).unwrap();
+                let offsets = [initial, middle, last_offset];
+                compare_selection(&offsets, &records);
+                let zone = transition_table(&offsets, &records).unwrap();
                 for first in -3..3 {
                     for last in first..3 {
                         for local in -6..6 {
@@ -96,6 +210,10 @@ fn inverse() {
 }
 
 fn main() {
+    new_york();
+    half_hour_and_multiple_matches();
+    local_coverage();
+    local_limits();
     bounded();
     inverse();
     compare_forward();

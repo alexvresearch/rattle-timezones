@@ -19,13 +19,14 @@ resolve_window = record {
       ≡ specs.resolve_window now.first now.last now.local now.initial None now.initial now.transitions.now [];
 }
 
-abbrev pub valid_offsets : goal.valid_offsets-given {0}
-valid_offsets = record {
-  loop-offset = λ now. specs.valid_offsets now.offset-iterator ≡ specs.valid_offsets now.offsets.now;
+abbrev pub offset_bounds : goal.offset_bounds-given {0}
+offset_bounds = record {
+  loop-offset = λ now. specs.offset_bounds now.smallest now.largest now.offset-iterator
+                     ≡ specs.offset_bounds now.initial now.initial now.offsets.now;
 }
 
 abbrev pub transition_table : goal.transition_table-given {0}
 transition_table = record {
-  loop-change = λ now. specs.build now.offsets.now now.previous now.change-iterator now.transitions
-                     ≡ specs.build now.offsets.now None now.changes.now [];
+  loop-change = λ now. specs.build now.offsets.now now.bounds now.previous now.change-iterator now.transitions
+                     ≡ specs.build now.offsets.now now.bounds None now.changes.now [];
 }

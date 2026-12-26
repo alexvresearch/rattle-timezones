@@ -5,17 +5,18 @@
   <a href="#try-it">Quick start</a> ·
   <a href="examples/README.md">Examples</a> ·
   <a href="#read-a-named-zone">Named zones</a> ·
-  <a href="#resolve-a-local-time">Local to UTC</a> ·
+  <a href="#choose-one-utc-instant">Local to UTC</a> ·
+  <a href="#resolve-a-local-time">All matches</a> ·
   <a href="#convert-a-timestamp-column">DataFrame</a> ·
   <a href="#reading-the-table">Offsets</a> ·
   <a href="#use-from-another-project">Install</a> ·
   <a href="LICENSE">Apache 2.0</a>
 </p>
 
-Convert UTC Unix seconds to wall-clock seconds or find every UTC instant that
-matches a local reading. Supply an offset table or extract changes from a local
-zoneinfo file, including future years covered by its rules. The library ships
-no zone data and fetches none.
+Convert UTC Unix seconds to wall-clock seconds, choose a UTC instant for a
+local reading or find every match. Supply an offset table or extract changes
+from a local zoneinfo file, including future years covered by its rules.
+The library ships no zone data and fetches none.
 
 ## Try it
 
@@ -102,6 +103,43 @@ change needed for that UTC interval. Type zero applies before the first
 change and the final offset continues up to `end`. Even with no changes,
 `zone.start_inclusive()` is `Some(start)` and `zone.end_exclusive()` is
 `Some(end)`. A query outside this interval returns `ZoneError::OutsideRange`.
+
+### Choose one UTC instant
+
+On `main`, `zone.to_utc(local, policy)` returns a `Result<i64, LocalError>`.
+Use `Ambiguity::Reject` when a repeated reading needs a decision. The
+[New York table](examples/tzif/main.rt) gives two matches for local 01:00
+on 3 November 2024 and none for 02:30 on 10 March.
+
+```rust
+use timezones::{Ambiguity, LocalError};
+
+fn main() {
+    let zone = load_zone().unwrap();
+    let local = 1730595600;
+    assert_eq!(zone.to_utc(local, Ambiguity::Reject), Err(LocalError::Ambiguous));
+    assert_eq!(zone.to_utc(local, Ambiguity::Earliest), Ok(1730610000));
+    assert_eq!(zone.to_utc(local, Ambiguity::Latest), Ok(1730613600));
+    assert_eq!(zone.to_utc(1710037800, Ambiguity::Reject), Err(LocalError::Gap));
+}
+```
+
+All three policies return the same instant for a unique reading and
+`LocalError::Gap` for a skipped one. `Earliest` and `Latest` select the first
+and last representable matches, even if there are more than two.
+
+The zone searches from `local - largest_offset` through
+`local - smallest_offset`, inclusive. It clips only at the limits of `i64`.
+If either endpoint lies outside UTC coverage, the call returns
+`LocalError::Lookup(ZoneError::OutsideRange)` even when one match is visible.
+Generate a wider range of years to check the missing side. If all matches
+overflow in a covered search, the error is `LocalError::Lookup(ZoneError::Overflow)`.
+
+The guarantee covers the offsets you supply. Include the full range of possible
+offsets, including those across a coverage boundary. An offset can affect the
+search bounds even when no transition selects it. The `--years` extractor
+keeps the extrema from the file’s types and any rules it expands. Run
+`./examples/tzif/run.sh --future` for a [working example](examples/tzif/future.rt).
 
 ### Search a named zone by local time
 

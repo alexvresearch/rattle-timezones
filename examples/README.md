@@ -2,8 +2,8 @@
 
 Use Unix seconds for UTC instants and signed seconds east of UTC for offsets.
 For a caller-supplied table, give the initial offset and all changes in UTC
-order. Its last offset continues indefinitely. Check both UTC coverage
-bounds on a named zone before querying it.
+order. Its last offset continues indefinitely. A named zone checks its own
+UTC coverage.
 
 Run these examples from the repository root. The named zone example uses Python 3 and a host zoneinfo file. The last example needs a local `rattle-dataframe` checkout passed to [dataframe/run.sh](dataframe/run.sh).
 
@@ -24,6 +24,12 @@ Run these examples from the repository root. The named zone example uses Python 
 [resolve.rt](resolve.rt) calls [`resolve_local`](../src/lib.rt) from initial offset `3600`, moving back to `1800` at `7200` and forward to `2700` at `14400`. Local `9000` returns `[5400, 7200]` across the fold. Local `10800` returns `[9000]`. Local `16200` returns `[]` because `14399` ends at `16199` and `14400` jumps to `17100`, skipping `16200` through `17099`. The example verifies each returned UTC second with `to_local`.
 
 ## Choosing among candidates
+
+`zone.to_utc(local, policy)` checks the whole range of possible UTC matches
+using the zone’s smallest and largest offsets. A skipped reading gives
+`LocalError::Gap`. When a clock repeats, `Ambiguity::Reject` gives
+`LocalError::Ambiguous`. Use `Ambiguity::Earliest` or `Ambiguity::Latest`
+to choose an occurrence. See [future.rt](tzif/future.rt).
 
 `resolve_local` returns all representable UTC matches, earliest first. For multiple matches, apply an explicit caller rule such as comparing a stored offset, choosing earliest or latest intentionally, or asking the user. For `[]`, reject the skipped reading or adjust it explicitly. Invalid table order fails first, and when every match falls outside `i64` the call reports overflow.
 
@@ -61,11 +67,12 @@ UTC 2235618000 has offset -14400
 UTC 2235621600 has offset -18000
 ```
 
-Both instants map to local 01:00 on 4 November 2040 under the file’s rules.
-The generated zone covers UTC seconds `[2208988800, 2240611200)`. The inverse
-lookup takes an inclusive window, so the example searches from `start` to
-`end - 1`. Requesting even one second beyond either bound fails with
-`ZoneError::OutsideRange`.
+The example rejects a skipped 02:30 on 11 March and selects each occurrence
+of 01:00 on 4 November 2040 under the file’s rules. The generated zone covers
+UTC seconds `[2208988800, 2240611200)`. At local 19:00 on 31 December,
+subtracting the standard offset gives the first second of the next UTC year.
+`to_utc` reports `LocalError::Lookup(ZoneError::OutsideRange)` because that
+second is outside the table.
 
 `--years FIRST END` accepts `2 <= FIRST < END <= 9999`. Each boundary is
 1 January at midnight UTC. Python callers can use `read_years(data, first_year,
@@ -73,7 +80,10 @@ end_year)` to get `offsets`, `changes`, `start` and `end` directly. The
 extractor uses explicit records first, then the footer if the requested range
 extends beyond them. It checks that the footer offset agrees with the final
 explicit record. A transition-free file with a nonempty footer uses that rule
-throughout the requested years.
+throughout the requested years. The offset list begins with the offset at
+`start`. It also retains the smallest and largest offsets from the TZif types
+and expanded rules. These may have no change inside the requested years.
+They let `to_utc` detect a possible match across either cut.
 
 - Fixed rules support signed offsets such as `<+0545>-5:45`. POSIX counts
   seconds west of UTC. The generated offsets count east.

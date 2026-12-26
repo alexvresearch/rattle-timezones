@@ -1,7 +1,9 @@
+from Prim.Native.Nat use ◌-◌
 from native.Bool use eqb, ltb
 from native.List use get_or, length
-from Rattle.core.specs.Numbers.Int use greatest, least
-from Rattle.timezones.types use Error, LocalTime, Transition, TypeChange, Zone, ZoneError
+from Rattle.core.specs.Numbers.Int use greatest, least, saturated
+from Rattle.timezones.types use
+  Ambiguity, Error, LocalError, LocalTime, OffsetBounds, Transition, TypeChange, Zone, ZoneError
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIntegers.Integer use pos, leb_ℤ, ltb_ℤ, ℤ, ◌+ℤ◌, ◌-ℤ◌
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
@@ -65,32 +67,41 @@ resolve_window first last seconds initial previous offset (change ∷ rest) inst
 abbrev pub resolve : ℤ → ℤ → Option ℤ → ℤ → List Transition → List ℤ → Result (List ℤ) Error
 resolve = resolve_window (least 64) (greatest 64)
 
-abbrev pub valid_offsets : List ℤ → Bool
-valid_offsets [] = true
-valid_offsets (offset ∷ rest) = ltb_ℤ (least 32) offset && valid_offsets rest
+-- Include every type, even when it has no transition inside the requested years.
+abbrev pub offset_bounds : ℤ → ℤ → List ℤ → Result OffsetBounds ZoneError
+offset_bounds low high [] = Ok (record { smallest = low; largest = high })
+offset_bounds low high (offset ∷ rest) =
+  cond (ltb_ℤ (least 32) offset)
+    (offset_bounds (cond (ltb_ℤ offset low) offset low) (cond (ltb_ℤ high offset) offset high) rest)
+    (Err ZoneError.InvalidOffset)
 
 -- Resolve each index against the type table, preserving the UTC instant.
 -- The start of the final interval is the exclusive end of explicit coverage.
-abbrev pub build : List ℤ → Option ℤ → List TypeChange → List Transition → Result Zone ZoneError
-build offsets previous [] transitions =
-  Ok (record { initial = get_or offsets 0 (pos 0); transitions = transitions; start = None; end = previous })
-build offsets previous (change ∷ rest) transitions =
+abbrev pub build : List ℤ → OffsetBounds → Option ℤ → List TypeChange → List Transition → Result Zone ZoneError
+build offsets bounds previous [] transitions =
+  Ok (record { initial = get_or offsets 0 (pos 0); bounds = bounds; transitions = transitions; start = None; end = previous })
+build offsets bounds previous (change ∷ rest) transitions =
   let next : Transition = record { at = change.at; offset = get_or offsets change.index (pos 0) } in
   cond (unordered previous change.at) (Err ZoneError.Unordered)
     (cond (ltb change.index (length offsets))
-      (build offsets (Some change.at) rest (transitions ++ (next ∷ [])))
+      (build offsets bounds (Some change.at) rest (transitions ++ (next ∷ [])))
       (Err ZoneError.TypeIndex))
+
+abbrev pub build_checked : List ℤ → List TypeChange → Result OffsetBounds ZoneError → Result Zone ZoneError
+build_checked _ _ (Err error) = Err error
+build_checked offsets changes (Ok bounds) = build offsets bounds None changes []
 
 abbrev pub table : List ℤ → List TypeChange → Result Zone ZoneError
 table offsets changes =
+  let initial = get_or offsets 0 (pos 0) in
   cond (eqb (length offsets) 0 || ltb 256 (length offsets)) (Err ZoneError.TypeCount)
-    (cond (valid_offsets offsets) (build offsets None changes []) (Err ZoneError.InvalidOffset))
+    (build_checked offsets changes (offset_bounds initial initial offsets))
 
 -- A caller declaring coverage supplies all changes through the exclusive end.
 abbrev pub with_bounds : ℤ → ℤ → Result Zone ZoneError → Result Zone ZoneError
 with_bounds _ _ (Err error) = Err error
 with_bounds start end (Ok zone) =
-  Ok (record { initial = zone.initial; transitions = zone.transitions; start = Some start; end = Some end })
+  Ok (record { initial = zone.initial; bounds = zone.bounds; transitions = zone.transitions; start = Some start; end = Some end })
 
 abbrev pub bounded_table : List ℤ → List TypeChange → ℤ → ℤ → Result Zone ZoneError
 bounded_table offsets changes start end =
@@ -117,3 +128,28 @@ zone_resolve zone seconds first last =
   cond (leb_ℤ first last && starts zone.start first && ends zone.end last)
     (zone_result (resolve_window first last seconds zone.initial None zone.initial zone.transitions []))
     (Err ZoneError.OutsideRange)
+
+-- The interval traversal already orders all representable matches by UTC.
+abbrev pub select : Ambiguity → List ℤ → Result ℤ LocalError
+select Ambiguity.Earliest instants = Ok (get_or instants 0 (pos 0))
+select Ambiguity.Latest instants = Ok (get_or instants (length instants - 1) (pos 0))
+select Ambiguity.Reject instants =
+  cond (ltb 1 (length instants)) (Err LocalError.Ambiguous) (Ok (get_or instants 0 (pos 0)))
+
+abbrev pub choose : Ambiguity → Result (List ℤ) ZoneError → Result ℤ LocalError
+choose _ (Err error) = Err (LocalError.Lookup error)
+choose policy (Ok instants) = cond (eqb (length instants) 0) (Err LocalError.Gap) (select policy instants)
+
+-- Clip at i64 limits only. finish distinguishes overflow from a skipped reading.
+abbrev pub first_candidate : OffsetBounds → ℤ → ℤ
+first_candidate bounds seconds = saturated 64 (seconds -ℤ bounds.largest)
+
+abbrev pub last_candidate : OffsetBounds → ℤ → ℤ
+last_candidate bounds seconds = saturated 64 (seconds -ℤ bounds.smallest)
+
+-- The entire candidate range must be covered before evaluating any policy.
+abbrev pub to_utc : Zone → ℤ → Ambiguity → Result ℤ LocalError
+to_utc zone seconds policy =
+  let first = first_candidate zone.bounds seconds in
+  let last = last_candidate zone.bounds seconds in
+  choose policy (zone_resolve zone seconds first last)

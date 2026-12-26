@@ -19,13 +19,22 @@ def fixture(version=b"2", times=(-2208988800, 2208988800), indices=b"\x01\x00",
             offsets=(-18000, -14400), names=b"STD\0DST\0", footer=b"\n\n"):
     # The obsolete block deliberately disagrees with the 64-bit data.
     legacy = header(version, 0, 1, 1) + struct.pack(">iBBB", 42, 0, 0, 0)
-    records = b"".join(struct.pack(">iBB", v, i, i * 4) for i, v in enumerate(offsets))
+    records = b"".join(struct.pack(">iBB", v, i % 2, i * 4) for i, v in enumerate(offsets))
     return (legacy + header(version, len(times), len(offsets), len(names))
             + b"".join(struct.pack(">q", t) for t in times)
             + indices + records + names + footer)
 
 
 class YearsTest(unittest.TestCase):
+    def test_offsets_on_both_sides_of_coverage(self):
+        # Only the middle offset is active in 2040. Both cuts repeat a reading.
+        data = fixture(times=(2208988800, 2240611200), indices=b"\x01\x02",
+                       offsets=(7200, 3600, 0), names=b"TWO\0ONE\0UTC\0")
+        zone = read_years(data, 2040, 2041)
+        self.assertEqual(zone.changes, ())
+        self.assertEqual(zone.offsets[0], 3600)
+        self.assertEqual(set(zone.offsets), {0, 3600, 7200})
+
     def test_fixed_offset_without_records(self):
         nepal = fixture(times=(), indices=b"", offsets=(20700,), names=b"+0545\0",
                         footer=b"\n<+0545>-5:45\n")
@@ -88,8 +97,10 @@ class YearsTest(unittest.TestCase):
                      b"STD5DST,M3.2.0/2:60,M11.1.0", b"STD5DST,M3.2.0/1,M3.2.0/2"):
             with self.subTest(rule=rule), self.assertRaises(Unsupported):
                 read_years(fixture(footer=b"\n" + rule + b"\n"), 2040, 2041)
-        # A window strictly before the unknown tail needs no rule.
-        self.assertEqual(read_years(fixture(), 2039, 2040).offsets, (-14400,))
+        # No footer is needed here. Retain the offset at the excluded end.
+        zone = read_years(fixture(), 2039, 2040)
+        self.assertEqual(zone.changes, ())
+        self.assertEqual(zone.offsets, (-14400, -18000))
 
     def test_bounds_and_limits(self):
         data = fixture(footer=b"\nSTD5DST,M3.2.0,M11.1.0\n")
