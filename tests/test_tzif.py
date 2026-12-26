@@ -1,9 +1,13 @@
 """Public loader tests using synthetic records and host zoneinfo files."""
 
 from datetime import datetime, timezone
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 import unittest
 from zoneinfo import TZPATH, ZoneInfo
 
@@ -27,6 +31,72 @@ def fixture(version=b"2", times=(-2208988800, 2208988800), indices=b"\x01\x00",
     return (legacy + header(version, len(times), len(offsets), len(names))
             + b"".join(struct.pack(">q", t) for t in times)
             + indices + records + names + footer)
+
+
+class GeneratorTest(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.source = Path(directory.name, "zone\nfn injected() {}")
+        self.source.write_bytes(fixture())
+        self.generated = Path(directory.name, "zone.rt")
+
+    def generate(self, *args, status=0):
+        script = Path(__file__).resolve().parents[1] / "tools" / "tzif.py"
+        result = subprocess.run([sys.executable, "-B", script, self.source, *args],
+                                capture_output=True)
+        self.assertEqual(result.returncode, status, result.stderr)
+        return result.stdout
+
+    def test_opt_in_provenance(self):
+        expected = b"""use timezones::{TypeChange, Zone, ZoneError, transition_table};
+fn load_zone() -> Result<Zone, ZoneError> {
+    transition_table(&[-18000, -14400], &[
+        TypeChange { at: -2208988800, index: 1 },
+        TypeChange { at: 2208988800, index: 0 },
+    ])
+}
+"""
+        self.assertEqual(self.generate(), expected)
+        digest = sha256(fixture()).hexdigest()
+        header = f"// TZif sha256={digest} mode=explicit\n".encode()
+        self.assertEqual(self.generate("--provenance"), header + expected)
+
+    def test_check_is_read_only_and_byte_exact(self):
+        expected = self.generate()
+        for data in (expected, expected[:-1], expected + b"\x00", expected.replace(b"\n", b"\r\n")):
+            with self.subTest(size=len(data)):
+                self.generated.write_bytes(data)
+                status = 0 if data == expected else 1
+                self.assertEqual(self.generate("--check", self.generated, status=status), b"")
+                self.assertEqual(self.generated.read_bytes(), data)
+
+    def test_years_check_detects_source_change_with_identical_table(self):
+        years = ("--years", "2039", "2040")
+        options = (*years, "--provenance")
+        table = self.generate(*years)
+        digest = sha256(fixture()).hexdigest()
+        header = f"// TZif sha256={digest} years=[2039,2040)\n".encode()
+        output = self.generate(*options)
+        self.assertEqual(output, header + table)
+        self.generated.write_bytes(output)
+        check = ("--check", self.generated)
+        self.assertEqual(self.generate(*options, *check), b"")
+        self.assertEqual(self.generate(*years, *check, status=1), b"")
+        self.source.write_bytes(fixture(names=b"EST\0EDT\0"))
+        self.assertEqual(self.generate(*years), table)
+        self.assertEqual(self.generate(*options, *check, status=1), b"")
+        self.assertEqual(self.generated.read_bytes(), output)
+
+    def test_check_distinguishes_errors_from_stale_output(self):
+        check = ("--check", self.generated)
+        self.assertEqual(self.generate(*check, status=2), b"")
+        self.assertFalse(self.generated.exists())
+        self.generated.write_bytes(b"stale")
+        self.assertEqual(self.generate(*check, "--years", "2040", "2040", status=2), b"")
+        self.source.write_bytes(b"bad")
+        self.assertEqual(self.generate(*check, status=2), b"")
+        self.assertEqual(self.generated.read_bytes(), b"stale")
 
 
 class YearsTest(unittest.TestCase):

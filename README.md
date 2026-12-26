@@ -124,6 +124,24 @@ provides two UTC lookups, `zone.offset_at(utc)` and `zone.to_local(utc)`.
 - `to_local` returns `ZoneError::Overflow` if adding the offset exceeds `i64`.
   `offset_at` can still return the offset at that instant.
 
+### Check for zone data updates
+
+On `main`, keep the generated function in its own file. Run the first command
+to generate it and repeat the second after updating local zone data.
+
+```sh
+python3 tools/tzif.py /usr/share/zoneinfo/Europe/Paris --provenance > paris.rt
+python3 tools/tzif.py /usr/share/zoneinfo/Europe/Paris --provenance --check paris.rt
+```
+
+`--provenance` adds a comment with the SHA-256 of the entire TZif file and
+the extraction mode, so even a change that leaves the table intact shows up.
+For a limited range, pass the same `--years FIRST END` to both commands.
+`--check` leaves the file untouched and exits 0 for a byte match, 1 for a
+difference or 2 for invalid input or an I/O error. On 1, regenerate and
+review the diff. Omit `--provenance` from both commands to compare just
+the generated function and imports.
+
 ### Generate future years
 
 On `main`, run `./examples/tzif/run.sh --future` to look up both occurrences

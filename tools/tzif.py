@@ -3,9 +3,11 @@
 import argparse
 from calendar import isleap, monthrange
 from datetime import date
+from hashlib import sha256
 from pathlib import Path
 import re
 from struct import Struct, iter_unpack
+import sys
 from typing import NamedTuple, Tuple
 
 
@@ -296,30 +298,50 @@ def read_years(data: bytes, first_year: int, end_year: int) -> BoundedTable:
     return BoundedTable(tuple(offsets), tuple(changes), start, end)
 
 
+def _render(data, years, provenance):
+    table = read_years(data, *years) if years else read_tzif(data)
+    constructor = "bounded_transition_table" if years else "transition_table"
+    bounds = f", {table.start}, {table.end}" if years else ""
+    lines = []
+    # Never interpolate a path or TZif text into the source.
+    if provenance:
+        mode = f"years=[{years[0]},{years[1]})" if years else "mode=explicit"
+        lines.append(f"// TZif sha256={sha256(data).hexdigest()} {mode}")
+    lines.append("use timezones::{TypeChange, Zone, ZoneError, " + constructor + "};")
+    lines.append("fn load_zone() -> Result<Zone, ZoneError> {")
+    lines.append("    " + constructor + "(&[" + ", ".join(map(str, table.offsets)) + "], &[")
+    for at, index in table.changes:
+        lines.append(f"        TypeChange {{ at: {at}, index: {index} }},")
+    lines.append(f"    ]{bounds})")
+    lines.append("}")
+    return ("\n".join(lines) + "\n").encode("ascii")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", type=Path, help="path to a local zoneinfo file")
     parser.add_argument("--years", type=int, nargs=2, metavar=("FIRST", "END"),
                         help="cover UTC years FIRST through END exclusive using the footer")
+    parser.add_argument("--provenance", action="store_true",
+                        help="include the TZif SHA-256 and extraction mode in a comment")
+    parser.add_argument("--check", type=Path, metavar="GENERATED",
+                        help="compare the selected output with GENERATED and exit 1 if stale")
     args = parser.parse_args()
     try:
         with args.file.open("rb") as source:
             data = source.read(MAX_BYTES + 1)
-        table = read_years(data, *args.years) if args.years else read_tzif(data)
+        generated = _render(data, args.years, args.provenance)
+        if args.check is None:
+            sys.stdout.buffer.write(generated)
+            return 0
+        with args.check.open("rb") as existing:
+            if existing.read(len(generated) + 1) != generated:
+                print("generated file is stale", file=sys.stderr)
+                return 1
     except (OSError, TzifError) as error:
         parser.error(str(error))
-
-    # Only parsed integers enter the generated source.
-    constructor = "bounded_transition_table" if args.years else "transition_table"
-    bounds = f", {table.start}, {table.end}" if args.years else ""
-    print("use timezones::{TypeChange, Zone, ZoneError, " + constructor + "};")
-    print("fn load_zone() -> Result<Zone, ZoneError> {")
-    print("    " + constructor + "(&[" + ", ".join(map(str, table.offsets)) + "], &[")
-    for at, index in table.changes:
-        print(f"        TypeChange {{ at: {at}, index: {index} }},")
-    print(f"    ]{bounds})")
-    print("}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
