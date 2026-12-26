@@ -137,10 +137,19 @@ python3 tools/tzif.py /usr/share/zoneinfo/America/New_York --years 2040 2041 > z
 Append your code to `zone.rt` and call `load_zone().unwrap()` as in
 [future.rt](examples/tzif/future.rt). The first year is included and the
 second is excluded. Both boundaries are midnight on 1 January **UTC**.
-The extractor combines explicit changes with fixed offsets or recurring
-`Mmonth.week.weekday` rules from the same file. It rejects unsupported rules
+The extractor combines explicit changes with a fixed offset or two recurring
+rules from the same file. Each date can use `Mmonth.week.weekday`, `J1` through
+`J365` (skip leap day) or `0` through `365` (count leap day). Run
+[`./examples/tzif/run.sh --julian`](examples/README.md#julian-days) to see how
+February 29 changes a switch date. The extractor rejects unsupported rules
 when the requested years depend on them. Future offsets are projections.
 Regenerate the table after updating your host’s zone data.
+
+Use `J` rules for fixed calendar dates. `J59` always means February 28.
+Bare `59` means February 29 in leap years and March 1 otherwise. Bare `365`
+means December 31 in leap years and the following January 1 otherwise.
+Other TZif readers can disagree on these dates. Check the generated
+transitions if you need to match a particular reader.
 
 The generated function calls `bounded_transition_table(offsets, changes, start, end)`.
 This checks `start < end` first, then validates the same records as
@@ -210,7 +219,8 @@ assert_eq!(matches, vec![1730610000, 1730613600]);
   the call returns `ZoneError::Overflow` when no match fits the window.
 
 AnTT covers the Rattle constructors and lookups. Separate Python tests cover
-the byte decoder and compare generated offsets with the host’s `zoneinfo`.
+the byte decoder and footer calculations. They check Julian rules against
+calendar dates and compare selected host zones with Python’s `zoneinfo`.
 
 ## Resolve a local time
 
@@ -296,7 +306,3 @@ pinned x86-64 Linux toolchain. On x86-64 Linux you can also set `RATTLE_SOURCE`
 to a bootstrapped Rattle checkout.
 
 [Apache License 2.0](LICENSE)
-
-## Next steps
-
-Support Julian day rules in TZif footers.

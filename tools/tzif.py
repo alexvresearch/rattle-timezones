@@ -1,7 +1,7 @@
 """Extract UTC offset transitions from a host TZif v2 or v3 file."""
 
 import argparse
-from calendar import monthrange
+from calendar import isleap, monthrange
 from datetime import date
 from pathlib import Path
 import re
@@ -17,7 +17,9 @@ _NAME = r"(?:[A-Za-z]{3,}|<[A-Za-z0-9+-]{3,}>)"
 _MINUTES = r"(?::[0-5][0-9](?::[0-5][0-9])?)?"
 _OFFSET = r"[+-]?[0-9]{1,2}" + _MINUTES
 _CLOCK = r"[+-]?[0-9]{1,3}" + _MINUTES
-_SWITCH = rf"M([1-9]|1[0-2])\.([1-5])\.([0-6])(?:/({_CLOCK}))?"
+_WEEKDAY = r"M([1-9]|1[0-2])\.([1-5])\.([0-6])"
+_JULIAN = r"(J?)([0-9]{1,3})"
+_SWITCH = rf"(?:{_WEEKDAY}|{_JULIAN})(?:/({_CLOCK}))?"
 
 
 class TzifError(ValueError):
@@ -148,27 +150,58 @@ def _offset(name, value):
     return offset
 
 
+class _Weekday(NamedTuple):
+    month: int
+    week: int
+    weekday: int
+
+    def epoch_day(self, year):
+        first, days = monthrange(year, self.month)
+        # POSIX numbers Sunday as 0. Python numbers Monday as 0. Week 5 means last.
+        day = 1 + (self.weekday - first - 1) % 7 + 7 * (self.week - 1)
+        if day > days:
+            day -= 7
+        return (date(year, self.month, day) - _EPOCH).days
+
+
+class _Julian(NamedTuple):
+    day: int
+    skip_leap_day: bool
+
+    def epoch_day(self, year):
+        # J60 is always March 1. Bare 59 can mean February 29.
+        day = self.day
+        if self.skip_leap_day:
+            day -= 1
+            if self.day >= 60 and isleap(year):
+                day += 1
+        # Keep day 365 as arithmetic even when it falls in the next year.
+        return (date(year, 1, 1) - _EPOCH).days + day
+
+
 def _switch(text, version):
     match = re.fullmatch(_SWITCH, text)
     if not match:
-        raise Unsupported("expected Mmonth.week.weekday[/time] in the TZif footer")
-    month, week, weekday, clock = match.groups()
+        raise Unsupported("expected Mmonth.week.weekday, Jn or n with optional /time in the TZif footer")
+    month, week, weekday, prefix, number, clock = match.groups()
+    if number is None:
+        rule = _Weekday(int(month), int(week), int(weekday))
+    else:
+        day = int(number)
+        if day > 365 or (prefix and day == 0):
+            raise Unsupported("expected J1 through J365 or 0 through 365 in the TZif footer")
+        rule = _Julian(day, prefix == "J")
     value = _seconds(clock or "2")
     if version == b"2" and clock and (clock.startswith(("+", "-")) or value >= 25 * 3600):
         raise Unsupported("extended switch times require TZif v3")
     if abs(value) >= 168 * 3600:
         raise Unsupported("switch time exceeds 167 hours, 59 minutes and 59 seconds")
-    return int(month), int(week), int(weekday), value
+    return rule, value
 
 
 def _utc(year, switch, before):
-    month, week, weekday, clock = switch
-    first, days = monthrange(year, month)
-    # POSIX numbers Sunday as 0. Python numbers Monday as 0. Week 5 means last.
-    day = 1 + (weekday - first - 1) % 7 + 7 * (week - 1)
-    if day > days:
-        day -= 7
-    return (date(year, month, day) - _EPOCH).days * 86400 + clock - before
+    rule, clock = switch
+    return rule.epoch_day(year) * 86400 + clock - before
 
 
 def _footer(rule, version, last, first_year, end_year):

@@ -5,7 +5,9 @@ For a caller-supplied table, give the initial offset and all changes in UTC
 order. Its last offset continues indefinitely. A named zone checks its own
 UTC coverage.
 
-Run these examples from the repository root. The named zone example uses Python 3 and a host zoneinfo file. The last example needs a local `rattle-dataframe` checkout passed to [dataframe/run.sh](dataframe/run.sh).
+Run these examples from the repository root. The TZif examples use Python 3.
+The New York examples also need a host zoneinfo file. The last example needs
+a local `rattle-dataframe` checkout passed to [dataframe/run.sh](dataframe/run.sh).
 
 ```sh
 ./run example
@@ -13,6 +15,7 @@ Run these examples from the repository root. The named zone example uses Python 
 ./run examples/resolve.rt
 ./examples/tzif/run.sh
 ./examples/tzif/run.sh --future
+./examples/tzif/run.sh --julian
 ./examples/dataframe/run.sh ../rattle-dataframe
 ```
 
@@ -97,17 +100,36 @@ They let `to_utc` detect a possible match across either cut.
 
 - Fixed rules support signed offsets such as `<+0545>-5:45`. POSIX counts
   seconds west of UTC. The generated offsets count east.
-- Recurring rules require two `Mmonth.week.weekday[/time]` dates, such as
-  `EST5EDT,M3.2.0,M11.1.0`. Sunday is 0 and week 5 means the last occurrence.
+- Recurring rules require two dates, each with an optional `/time`. You can
+  mix [Julian days](#julian-days) with `Mmonth.week.weekday` dates. In
+  `EST5EDT,M3.2.0,M11.1.0`, Sunday is 0. Week 5 means the last occurrence.
   The extractor computes each UTC instant from the wall clock and the offset
   in effect just before the change. It includes neighboring years for changes
   that cross New Year in UTC. The default clock is 02:00. TZif v3 permits
   signed switch times through 167:59:59 in magnitude.
-- The tool rejects missing rules after explicit transitions, Julian dates,
+- The tool rejects missing rules after explicit transitions, invalid dates,
   implicit daylight saving schedules, coincident or nonalternating switches,
   equal standard and daylight offsets, and offsets of 24 hours or more in
   magnitude. Recurring rules require a final explicit transition in year 2
   or later if there is one. The output also respects the limits below.
+
+### Julian days
+
+Run `./examples/tzif/run.sh --julian` to generate a [small TZif file](tzif/julian.py)
+with the rule `STD0DST,59/0,J61/1`. The [Rattle example](tzif/julian.rt) checks
+both sides of each switch and resolves the repeated midnight on March 2.
+
+| Year | Day `59` skips midnight | Day `J61` repeats midnight |
+| --- | --- | --- |
+| 2039 | March 1 | March 2 |
+| 2040 | February 29 | March 2 |
+
+The [two Julian forms](https://man7.org/linux/man-pages/man3/tzset.3.html)
+use one to three decimal digits. `J1` is January 1 and `J365` is December 31.
+This form skips leap day, so `J60` always means March 1. Bare numbers count
+from `0` on January 1 and include leap day. Day `365` falls on December 31
+in a leap year and on the following January 1 in a common year. Out-of-range
+days such as `J0` and `366` give `Unsupported` when the footer is needed.
 
 ### File limits and tests
 

@@ -15,6 +15,10 @@ def header(version, times, types, chars, *, leap=0, flags=0):
     return struct.pack(">4sc15x6I", b"TZif", version, flags, flags, leap, times, types, chars)
 
 
+def utc_second(year, month, day, hour=0):
+    return int(datetime(year, month, day, hour, tzinfo=timezone.utc).timestamp())
+
+
 def fixture(version=b"2", times=(-2208988800, 2208988800), indices=b"\x01\x00",
             offsets=(-18000, -14400), names=b"STD\0DST\0", footer=b"\n\n"):
     # The obsolete block deliberately disagrees with the 64-bit data.
@@ -49,6 +53,59 @@ class YearsTest(unittest.TestCase):
         zone = read_years(fixture(footer=b"\nSTD5DST,M3.2.0,M11.1.0\n"), 2040, 2041)
         self.assertEqual(zone.offsets, (-18000, -14400))
         self.assertEqual(zone.changes, ((2215062000, 1), (2235621600, 0)))
+
+    def test_julian_skips_february_29(self):
+        data = fixture(times=(), indices=b"", footer=b"\nSTD5DST,J59,J60\n")
+        # 02:00 standard time on February 28 to 02:00 daylight time on March 1.
+        zone = read_years(data, 2039, 2041)
+        self.assertEqual(zone.offsets, (-18000, -14400))
+        self.assertEqual(zone.changes, (
+            (utc_second(2039, 2, 28, 7), 1), (utc_second(2039, 3, 1, 6), 0),
+            (utc_second(2040, 2, 28, 7), 1), (utc_second(2040, 3, 1, 6), 0)))
+
+    def test_day_number_counts_february_29(self):
+        data = fixture(times=(), indices=b"", offsets=(0, 3600),
+                       footer=b"\nSTD0DST,59/0,J61/1\n")
+        # Day 59 changes with the leap year. J61 stays on March 2.
+        for year, month, day in ((2039, 3, 1), (2040, 2, 29), (2100, 3, 1)):
+            with self.subTest(year=year):
+                zone = read_years(data, year, year + 1)
+                self.assertEqual(zone.changes, ((utc_second(year, month, day), 1),
+                                                (utc_second(year, 3, 2), 0)))
+
+    def test_julian_limits_at_new_year(self):
+        winter = fixture(times=(), indices=b"", offsets=(0, 3600),
+                         footer=b"\nSTD0DST,365/0,J1/3\n")
+        summer = fixture(times=(), indices=b"", offsets=(0, 3600),
+                         footer=b"\nSTD0DST,0/0,J365/1\n")
+        for year in (2, 2040, 2041, 9998):
+            with self.subTest(year=year):
+                zone = read_years(summer, year, year + 1)
+                self.assertEqual(zone.offsets, (3600, 0))
+                self.assertEqual(zone.changes, ((zone.end - 86400, 1),))
+                # Bare 365 falls at the following January 1 in common years.
+                zone = read_years(winter, year, year + 1)
+                self.assertEqual(zone.offsets, (3600, 0))
+                expected = ((zone.start + 7200, 1),)
+                if year == 2040:
+                    expected += ((zone.end - 86400, 0),)
+                self.assertEqual(zone.changes, expected)
+
+    def test_julian_handoff_with_extended_time_and_weekday(self):
+        # J60/-1 starts daylight time on February 29, already explicit.
+        at = utc_second(2040, 2, 29, 23)
+        data = fixture(version=b"3", times=(at,), indices=b"\x01", offsets=(0, 3600),
+                       footer=b"\nSTD0DST,J60/-1,M3.1.0/1\n")
+        zone = read_years(data, 2040, 2041)
+        self.assertEqual(zone.changes, ((at, 1), (utc_second(2040, 3, 4), 0)))
+
+    def test_reject_invalid_julian_rules(self):
+        for day in (b"J", b"J0", b"J366", b"366", b"j59", b"-1", b"J+1", b"1.5",
+                    b"J60x", b"J60/", b"59/-1", b"1" * 5000):
+            with self.subTest(day=day), self.assertRaises(Unsupported):
+                read_years(fixture(footer=b"\nSTD5DST," + day + b",J300\n"), 2040, 2041)
+        with self.assertRaises(Unsupported):
+            read_years(fixture(footer=b"\nSTD5DST,J60/1,J60/2\n"), 2040, 2041)
 
     def test_two_seconds_of_daylight(self):
         # Both events lie between adjacent minute readings on 1 January.
@@ -90,8 +147,7 @@ class YearsTest(unittest.TestCase):
             read_years(fixture(footer=b"\nSTD4\n"), 2040, 2041)
 
     def test_reject_unsupported_rules(self):
-        for rule in (b"", b"<-00>5", b"STD24", b"STD5DST", b"STD5DST,J60,J300",
-                     b"STD5DST,60,300", b"STD5DST,M13.1.0,M11.1.0",
+        for rule in (b"", b"<-00>5", b"STD24", b"STD5DST", b"STD5DST,M13.1.0,M11.1.0",
                      b"STD5DST,M3.2.0/0,M11.1.0/168", b"STD5DST5,M3.2.0,M11.1.0",
                      b"STD5DST,M3.2.0/-1,M11.1.0", b"STD5DST,M3.2.0/2u,M11.1.0",
                      b"STD5DST,M3.2.0/2:60,M11.1.0", b"STD5DST,M3.2.0/1,M3.2.0/2"):
