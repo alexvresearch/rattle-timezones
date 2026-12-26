@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Every function is now proved to end. The documentation of 0.1.0 already said
+  so, but its proofs only covered panics. The code is the same.
+
 ## 0.1.0
 
 The first release.

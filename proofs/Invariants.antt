@@ -28,6 +28,7 @@ zone-has_kinds = record {
 
 abbrev pub zone-started : goal.zone-started-given {0}
 zone-started = record {
+  loop-low-measure = λ now. now.high - now.low;
   loop-low = λ now. record {
     high : now.high ≤ length now.changes.now;
     low : now.low ≤ specs.started now.utc now.changes.now;

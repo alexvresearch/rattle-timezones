@@ -1,7 +1,7 @@
 //! Time zones: every named zone, daylight saving rules and calendar dates.
 
 #![targets("x86_64-linux")]
-#![never_panics]
+#![total]
 
 mod bytes;
 mod calendar;
