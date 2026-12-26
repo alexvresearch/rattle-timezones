@@ -31,20 +31,31 @@ Run these examples from the repository root. The named zone example uses Python 
 [tzif/run.sh](tzif/run.sh) passes `/usr/share/zoneinfo/America/New_York` to
 [the extractor](../tools/tzif.py) and compiles the generated `load_zone()`
 together with [tzif/main.rt](tzif/main.rt). Provide a different path to the
-same zone as the first argument if necessary. The file must cover November
-2024 in its explicit transitions.
+same zone as the first argument if necessary. The file must cover March
+and November 2024 in its explicit transitions.
+
+The example calls `zone.resolve_local_in(local, first, last)` for two New York
+readings. Each search covers one UTC day, including both endpoints. The
+10 March spring change skips 02:30. On 3 November, 01:00 gives UTC
+`[1730610000, 1730613600]`. Both instants convert back to local `1730595600`.
+Searching only from UTC `1730613600` would return the second reading alone.
+An empty result is specific to the chosen window. A request crossing the end
+of explicit coverage fails with `ZoneError::OutsideRange`.
 
 The extractor follows [RFC 9636, Section 3](https://www.rfc-editor.org/rfc/rfc9636.html#section-3).
 It checks both header sizes and counts, skips the old 32-bit block, and
 decodes the 64-bit transition times, type indices and signed offsets. It
 checks the type records, designations, indicator arrays and footer framing.
-The older block’s contents and the footer rule syntax are outside this check.
-A file with no transitions and an empty footer uses type zero everywhere.
+The older block’s contents are outside this check. Files with transitions
+use only the explicit intervals, regardless of the footer rule. A file with
+no transitions and an empty footer uses type zero everywhere. A transition-free
+file with `UTC0` or `GMT0` also works if its only type has the matching name,
+zero offset and no daylight saving.
 
 - `Truncated` indicates an incomplete header, block or footer.
 - `Malformed` covers invalid counts, references, order, flags or framing.
 - `Unsupported` covers versions outside v2 and v3, leap seconds, unspecified
-  `-00` types, and files whose only rules are in the footer. The extractor
+  `-00` types, and other nonempty footers on files without transitions. The extractor
   accepts at most 1 MiB per file, 256 types and 4,096 transitions per block.
 
 Run `./run test` for the Rattle tests and

@@ -59,10 +59,12 @@ pub fn to_local(utc: i64, initial: i32, transitions: &[Transition]) -> Result<Lo
     Ok(LocalTime { seconds, offset })
 }
 
-fn consider(local: i64, offset: i32, start: Option<i64>, end: Option<i64>, instants: &mut Vec<i64>)
-    ensures { instants.new ≡ specs.consider local offset start end instants.old }
+fn consider(local: i64, offset: i32, start: Option<i64>, end: Option<i64>,
+            first: i64, last: i64, instants: &mut Vec<i64>)
+    ensures { instants.new ≡ specs.consider local offset start end first last instants.old }
 {
     let Some(utc) = local.checked_sub(offset as i64) else { return; };
+    if utc < first || utc > last { return; }
     if let Some(low) = start {
         if utc < low { return; }
     }
@@ -78,6 +80,13 @@ fn consider(local: i64, offset: i32, start: Option<i64>, end: Option<i64>, insta
 pub fn resolve_local(local: i64, initial: i32, transitions: &[Transition]) -> Result<Vec<i64>, Error>
     ensures { result ≡ specs.resolve local initial None initial transitions.now [] }
 {
+    resolve_window(local, initial, transitions, i64::MIN, i64::MAX)
+}
+
+fn resolve_window(local: i64, initial: i32, transitions: &[Transition],
+                  first: i64, last: i64) -> Result<Vec<i64>, Error>
+    ensures { result ≡ specs.resolve_window first last local initial None initial transitions.now [] }
+{
     let mut instants = Vec::new();
     let mut previous = None;
     let mut offset = initial;
@@ -85,16 +94,20 @@ pub fn resolve_local(local: i64, initial: i32, transitions: &[Transition]) -> Re
         if let Some(last) = previous {
             if change.at <= last { return Err(Error::Unordered); }
         }
-        consider(local, offset, previous, Some(change.at), &mut instants);
+        consider(local, offset, previous, Some(change.at), first, last, &mut instants);
         previous = Some(change.at);
         offset = change.offset;
     }
-    consider(local, offset, previous, None, &mut instants);
+    consider(local, offset, previous, None, first, last, &mut instants);
     if instants.is_empty() {
         // Only the unbounded intervals can contain an out-of-range instant.
         // An i32 offset can cross only the i64 limit on the local value's side.
-        let outer = if local < 0 { initial } else { offset };
-        let Some(_) = local.checked_sub(outer as i64) else { return Err(Error::Overflow); };
+        if local < 0 && first == i64::MIN {
+            let Some(_) = local.checked_sub(initial as i64) else { return Err(Error::Overflow); };
+        }
+        if local >= 0 && last == i64::MAX {
+            let Some(_) = local.checked_sub(offset as i64) else { return Err(Error::Overflow); };
+        }
     }
     Ok(instants)
 }
@@ -116,9 +129,9 @@ pub enum ZoneError {
     InvalidOffset,
     /// Two transitions have equal or decreasing UTC seconds.
     Unordered,
-    /// The requested second needs a footer rule.
+    /// The UTC second or window is outside explicit coverage, or the window is reversed.
     OutsideRange,
-    /// The local second is outside the signed 64-bit range.
+    /// The converted second is outside the signed 64-bit range.
     Overflow,
 }
 
@@ -170,6 +183,23 @@ pub fn transition_table(offsets: &[i32], changes: &[TypeChange]) -> Result<Zone,
 }
 
 impl Zone {
+    /// Find matching UTC seconds in the inclusive window first..=last, earliest first.
+    /// Both ends must be covered. An empty result applies only to this window.
+    /// At an i64 limit, an inverse beyond that limit gives Overflow if no match fits.
+    pub fn resolve_local_in(&self, local: i64, first: i64, last: i64) -> Result<Vec<i64>, ZoneError>
+        ensures { result ≡ specs.zone_resolve self.now local first last }
+    {
+        if first > last { return Err(ZoneError::OutsideRange); }
+        if let Some(end) = self.end {
+            if last >= end { return Err(ZoneError::OutsideRange); }
+        }
+        match resolve_window(local, self.initial, &self.transitions, first, last) {
+            Ok(instants) => Ok(instants),
+            Err(Error::Overflow) => Err(ZoneError::Overflow),
+            Err(Error::Unordered) => Err(ZoneError::Unordered),
+        }
+    }
+
     /// First UTC second requiring a footer rule, or None for a fixed zone.
     pub fn end_exclusive(&self) -> Option<i64>
         ensures { result ≡ self.now.end }

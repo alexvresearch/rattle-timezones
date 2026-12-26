@@ -1,15 +1,22 @@
 // The runner supplies load_zone() from the host's America/New_York file.
 fn main() {
     let zone = load_zone().unwrap();
-    // Two readings of 01:00 on 3 November 2024, an hour apart in UTC.
-    let first = zone.to_local(1730610000).unwrap();
-    let second = zone.to_local(1730613600).unwrap();
-    assert_eq!(first.seconds, second.seconds);
-    assert_eq!(first.offset, -14400);
-    assert_eq!(second.offset, -18000);
-    println!("{} with offset {}", first.seconds, first.offset);
-    println!("{} with offset {}", second.seconds, second.offset);
+
+    // Search the UTC day of 10 March 2024 for the skipped local 02:30.
+    let gap = zone.resolve_local_in(1710037800, 1710028800, 1710115199).unwrap();
+    assert!(gap.is_empty());
+    println!("March 10 02:30 maps to UTC {:?}", gap);
+
+    // Search the UTC day of 3 November 2024 for both readings of 01:00.
+    let fold = zone.resolve_local_in(1730595600, 1730592000, 1730678399).unwrap();
+    assert_eq!(fold, vec![1730610000, 1730613600]);
+    println!("November 3 01:00 maps to UTC {:?}", fold);
+    for utc in fold {
+        let reading = zone.to_local(utc).unwrap();
+        assert_eq!(reading.seconds, 1730595600);
+        println!("UTC {} has offset {}", utc, reading.offset);
+    }
 
     let end = zone.end_exclusive().unwrap();
-    assert_eq!(zone.offset_at(end), Err(ZoneError::OutsideRange));
+    assert_eq!(zone.resolve_local_in(1730595600, 1730592000, end), Err(ZoneError::OutsideRange));
 }

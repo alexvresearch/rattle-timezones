@@ -34,6 +34,27 @@ class LoaderTest(unittest.TestCase):
         with self.assertRaises(Unsupported):
             read_tzif(fixed[:-2] + b"\nNPT-5:45\n")
 
+    def test_fixed_utc_footer(self):
+        for version in (b"2", b"3"):
+            for name in (b"UTC", b"GMT"):
+                fixed = fixture(version=version, times=(), indices=b"", offsets=(0,),
+                                names=name + b"\0", footer=b"\n" + name + b"0\n")
+                self.assertEqual(read_tzif(fixed), ((0,), ()))
+
+    def test_reject_unverified_footer(self):
+        def utc(*, offsets=(0,), names=b"UTC\0", footer=b"\nUTC0\n"):
+            return fixture(times=(), indices=b"", offsets=offsets, names=names, footer=footer)
+
+        fixed = utc()
+        # The DST flag and designation index precede the label in this single-type file.
+        dst_byte = fixed.index(b"UTC\0") - 2
+        for data in (utc(offsets=(3600,)), utc(names=b"GMT\0"), utc(names=b"UTCX\0"),
+                     utc(footer=b"\nUTC1\n"), utc(footer=b"\nUTC0DST,M3.2.0,M11.1.0\n"),
+                     utc(offsets=(0, 3600), names=b"UTC\0DST\0"),
+                     fixed[:dst_byte] + b"\x01" + fixed[dst_byte + 1:]):
+            with self.subTest(data=data), self.assertRaises(Unsupported):
+                read_tzif(data)
+
     def test_every_truncated_prefix(self):
         data = fixture(footer=b"\nSTD5\n")
         for end in range(len(data)):

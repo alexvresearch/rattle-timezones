@@ -78,9 +78,6 @@ def read_tzif(data: bytes) -> Table:
     rule = footer[1:-1]
     if not footer.startswith(b"\n") or b"\n" in rule or b"\0" in rule or not rule.isascii():
         raise Malformed("invalid TZif footer framing")
-    if not block.times and rule:
-        raise Unsupported("local time depends entirely on a footer rule")
-
     indices = block.start + 8 * block.times
     records = indices + block.times
     names = records + 6 * block.types
@@ -94,6 +91,11 @@ def read_tzif(data: bytes) -> Table:
             raise Malformed("invalid local time type")
         if labels.startswith(b"-00\0", label):
             raise Unsupported("unspecified local time type")
+        if not block.times and rule:
+            # Accept only a fixed zero rule corroborated by the sole time type.
+            if (rule not in (b"UTC0", b"GMT0") or block.types != 1 or offset or dst
+                    or not labels.startswith(rule[:3] + b"\0", label)):
+                raise Unsupported("unsupported footer rule without explicit transitions")
         offsets.append(offset)
 
     std = data[flags:flags + block.std] or bytes(block.types)

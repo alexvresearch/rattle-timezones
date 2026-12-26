@@ -42,12 +42,15 @@ fn main() {
 ## Read a named zone
 
 On `main`, run `./examples/tzif/run.sh` with Python 3 and Docker. The
-[example](examples/tzif/main.rt) reads New York’s time changes from the host
-and finds two instants an hour apart that both read 01:00 on 3 November 2024.
+[example](examples/tzif/main.rt) reads New York’s time changes from the host.
+Local clocks skipped 02:30 on 10 March 2024 and showed 01:00 twice on
+3 November 2024.
 
 ```text
-1730595600 with offset -14400
-1730595600 with offset -18000
+March 10 02:30 maps to UTC []
+November 3 01:00 maps to UTC [1730610000, 1730613600]
+UTC 1730610000 has offset -14400
+UTC 1730613600 has offset -18000
 ```
 
 The [host tool](tools/tzif.py) reads TZif v2 or v3 and writes a Rattle
@@ -71,6 +74,29 @@ provides two UTC lookups, `zone.offset_at(utc)` and `zone.to_local(utc)`.
   everywhere.
 - `to_local` returns `ZoneError::Overflow` if adding the offset exceeds `i64`.
   `offset_at` can still return the offset at that instant.
+
+### Search a named zone by local time
+
+`zone.resolve_local_in(local, first, last)` returns a
+`Result<Vec<i64>, ZoneError>`. Pass a wall-clock second and an **inclusive UTC
+window**. For example, search the UTC day of 3 November 2024 for local 01:00.
+
+```rust
+let zone = load_zone().unwrap();
+let matches = zone.resolve_local_in(1730595600, 1730592000, 1730678399).unwrap();
+assert_eq!(matches, vec![1730610000, 1730613600]);
+```
+
+- The result contains every matching UTC second in that window, earliest first.
+  A narrower window can omit part of a fold. An empty vector means there is no
+  match in the window. Check that the window covers all plausible offsets
+  before treating an empty result as a skipped time.
+- A reversed window or a `last` at or beyond `end_exclusive()` returns
+  `ZoneError::OutsideRange`, even if an earlier match is known. This avoids
+  silently clipping a request that needs future rules.
+- For a fixed zone, use `i64::MIN` and `i64::MAX` to search all UTC seconds.
+  If a window includes an integer limit and a match lies beyond that limit,
+  the call returns `ZoneError::Overflow` when no match fits the window.
 
 AnTT covers the Rattle constructor and lookups. The host byte decoder has
 separate Python tests.

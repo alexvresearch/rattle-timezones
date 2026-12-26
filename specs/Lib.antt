@@ -39,27 +39,31 @@ ends None _ = true
 ends (Some high) utc = ltb_ℤ utc high
 
 -- On one interval with fixed offset there is only one possible inverse.
-abbrev pub consider : ℤ → ℤ → Option ℤ → Option ℤ → List ℤ → List ℤ
-consider seconds offset start end instants =
+abbrev pub consider : ℤ → ℤ → Option ℤ → Option ℤ → ℤ → ℤ → List ℤ → List ℤ
+consider seconds offset start end first last instants =
   let utc = seconds -ℤ offset in
-  cond (leb_ℤ (least 64) utc && leb_ℤ utc (greatest 64) && starts start utc && ends end utc)
+  cond (leb_ℤ first utc && leb_ℤ utc last && starts start utc && ends end utc)
     (instants ++ (utc ∷ [])) instants
 
--- Only the two unbounded intervals can have solutions outside i64.
-abbrev pub finish : ℤ → ℤ → ℤ → List ℤ → Result (List ℤ) Error
-finish seconds initial final instants =
+-- Only report an unrepresentable solution at a limit included in the search.
+abbrev pub finish : ℤ → ℤ → ℤ → ℤ → ℤ → List ℤ → Result (List ℤ) Error
+finish first last seconds initial final instants =
   cond (eqb (length instants) 0 &&
-        (ltb_ℤ (seconds -ℤ initial) (least 64) || ltb_ℤ (greatest 64) (seconds -ℤ final)))
+        ((leb_ℤ first (least 64) && ltb_ℤ (seconds -ℤ initial) (least 64)) ||
+         (leb_ℤ (greatest 64) last && ltb_ℤ (greatest 64) (seconds -ℤ final))))
     (Err Error.Overflow) (Ok instants)
 
 -- Enumerating disjoint intervals in UTC order preserves every distinct solution.
-abbrev pub resolve : ℤ → ℤ → Option ℤ → ℤ → List Transition → List ℤ → Result (List ℤ) Error
-resolve seconds initial previous offset [] instants =
-  finish seconds initial offset (consider seconds offset previous None instants)
-resolve seconds initial previous offset (change ∷ rest) instants =
+abbrev pub resolve_window : ℤ → ℤ → ℤ → ℤ → Option ℤ → ℤ → List Transition → List ℤ → Result (List ℤ) Error
+resolve_window first last seconds initial previous offset [] instants =
+  finish first last seconds initial offset (consider seconds offset previous None first last instants)
+resolve_window first last seconds initial previous offset (change ∷ rest) instants =
   cond (unordered previous change.at) (Err Error.Unordered)
-    (resolve seconds initial (Some change.at) change.offset rest
-      (consider seconds offset previous (Some change.at) instants))
+    (resolve_window first last seconds initial (Some change.at) change.offset rest
+      (consider seconds offset previous (Some change.at) first last instants))
+
+abbrev pub resolve : ℤ → ℤ → Option ℤ → ℤ → List Transition → List ℤ → Result (List ℤ) Error
+resolve = resolve_window (least 64) (greatest 64)
 
 abbrev pub valid_offsets : List ℤ → Bool
 valid_offsets [] = true
@@ -96,3 +100,10 @@ zone_offset zone utc =
 abbrev pub zone_local : ℤ → Result ℤ ZoneError → Result LocalTime ZoneError
 zone_local _ (Err error) = Err error
 zone_local utc (Ok offset) = zone_result (local utc (Ok offset))
+
+-- The whole inclusive UTC window must precede the first unknown second.
+abbrev pub zone_resolve : Zone → ℤ → ℤ → ℤ → Result (List ℤ) ZoneError
+zone_resolve zone seconds first last =
+  cond (leb_ℤ first last && ends zone.end last)
+    (zone_result (resolve_window first last seconds zone.initial None zone.initial zone.transitions []))
+    (Err ZoneError.OutsideRange)

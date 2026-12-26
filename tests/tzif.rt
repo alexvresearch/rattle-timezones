@@ -1,6 +1,78 @@
 use timezones::{LocalTime, TypeChange, ZoneError, transition_table};
 
+// Exhaust small offsets and inclusive windows against the public forward conversion.
+fn compare_forward() {
+    let records = [
+        TypeChange { at: -1, index: 1 },
+        TypeChange { at: 1, index: 2 },
+        TypeChange { at: 3, index: 0 },
+    ];
+    for initial in -2..3 {
+        for middle in -2..3 {
+            for last_offset in -2..3 {
+                let zone = transition_table(&[initial, middle, last_offset], &records).unwrap();
+                for first in -3..3 {
+                    for last in first..3 {
+                        for local in -6..6 {
+                            let mut expected = Vec::new();
+                            for utc in first..(last + 1) {
+                                if zone.to_local(utc).unwrap().seconds == local {
+                                    expected.push(utc);
+                                }
+                            }
+                            assert_eq!(zone.resolve_local_in(local, first, last), Ok(expected));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn inverse() {
+    let folds = [
+        TypeChange { at: 5401, index: 1 },
+        TypeChange { at: 7201, index: 2 },
+        TypeChange { at: 9001, index: 3 },
+    ];
+    let repeated = transition_table(&[3600, 1800, 0, -1800], &folds).unwrap();
+    assert_eq!(repeated.resolve_local_in(9000, 5400, 9000), Ok(vec![5400, 7200, 9000]));
+    assert_eq!(repeated.resolve_local_in(9000, 5401, 8999), Ok(vec![7200]));
+    assert_eq!(repeated.resolve_local_in(9000, 9000, 9000), Ok(vec![9000]));
+    assert_eq!(repeated.resolve_local_in(9000, 7201, 8999), Ok(vec![]));
+    // The final transition closes coverage. Its offset cannot add a fourth result.
+    assert_eq!(repeated.resolve_local_in(9000, 5400, 9001), Err(ZoneError::OutsideRange));
+    assert_eq!(repeated.resolve_local_in(9000, 5400, 10800), Err(ZoneError::OutsideRange));
+    assert_eq!(repeated.resolve_local_in(9000, 9001, 9999), Err(ZoneError::OutsideRange));
+    assert_eq!(repeated.resolve_local_in(9000, 9000, 8999), Err(ZoneError::OutsideRange));
+    assert_eq!(repeated.resolve_local_in(i64::MAX, 0, 9000), Ok(vec![]));
+    assert_eq!(repeated.resolve_local_in(i64::MIN, i64::MIN, 9001), Err(ZoneError::OutsideRange));
+
+    let east = transition_table(&[20700], &[]).unwrap();
+    let west = transition_table(&[-1], &[]).unwrap();
+    assert_eq!(east.resolve_local_in(20700, 0, 0), Ok(vec![0]));
+    assert_eq!(east.resolve_local_in(i64::MIN, i64::MIN, i64::MAX), Err(ZoneError::Overflow));
+    assert_eq!(west.resolve_local_in(i64::MAX, i64::MIN, i64::MAX), Err(ZoneError::Overflow));
+    assert_eq!(east.resolve_local_in(i64::MIN, 0, i64::MAX), Ok(vec![]));
+    assert_eq!(west.resolve_local_in(i64::MAX - 1, i64::MAX, i64::MAX), Ok(vec![i64::MAX]));
+
+    let limits = [
+        TypeChange { at: i64::MIN, index: 1 },
+        TypeChange { at: i64::MAX, index: 2 },
+    ];
+    let edges = transition_table(&[2, 1, -1], &limits).unwrap();
+    assert_eq!(edges.resolve_local_in(i64::MIN + 1, i64::MIN, 0), Ok(vec![i64::MIN]));
+    assert_eq!(edges.resolve_local_in(i64::MAX, 0, i64::MAX - 1), Ok(vec![i64::MAX - 1]));
+    assert_eq!(edges.resolve_local_in(i64::MIN, i64::MIN, 0), Err(ZoneError::Overflow));
+
+    let empty = transition_table(&[0], &[TypeChange { at: i64::MIN, index: 0 }]).unwrap();
+    assert_eq!(empty.resolve_local_in(0, i64::MIN, i64::MIN), Err(ZoneError::OutsideRange));
+}
+
 fn main() {
+    inverse();
+    compare_forward();
+
     let records = [
         TypeChange { at: -3600, index: 1 },
         TypeChange { at: 2208988800, index: 0 },
@@ -16,6 +88,10 @@ fn main() {
     assert_eq!(zone.to_local(2208988799).unwrap().offset, -14400);
     assert_eq!(zone.to_local(i64::MAX), Err(ZoneError::OutsideRange));
     assert_eq!(zone.to_local(i64::MIN), Err(ZoneError::Overflow));
+    assert_eq!(zone.resolve_local_in(-21601, -7200, 0), Ok(vec![-3601]));
+    assert_eq!(zone.resolve_local_in(-21600, -7200, 0), Ok(vec![]));
+    assert_eq!(zone.resolve_local_in(-18001, -7200, 0), Ok(vec![]));
+    assert_eq!(zone.resolve_local_in(-18000, -7200, 0), Ok(vec![-3600]));
 
     let fixed = transition_table(&[20700], &[]).unwrap();
     assert_eq!(fixed.end_exclusive(), None);
