@@ -9,6 +9,7 @@ Run these examples from the repository root. The named zone example uses Python 
 
 ```sh
 ./run example
+./run examples/offsets.rt
 ./run examples/resolve.rt
 ./examples/tzif/run.sh
 ./examples/tzif/run.sh --future
@@ -18,6 +19,15 @@ Run these examples from the repository root. The named zone example uses Python 
 ## Repeated times
 
 [quickstart.rt](quickstart.rt) calls [`to_local`](../src/lib.rt) across a 30-minute backward shift. From initial offset `3600`, a transition at UTC `7200` sets offset `1800`. UTC `5400` yields local `9000` with offset `3600`, and UTC `7200` yields local `9000` with offset `1800`. A backward shift repeats wall-clock seconds, so keeping only the local number loses order. Keep the offset or the UTC second beside each value.
+
+## Recorded offsets
+
+[offsets.rt](offsets.rt) reads `-04:00` and `-05:00` alongside the same local
+second `1730595600`. The first gives UTC `1730610000` and the second gives
+`1730613600`. The caller can recover both instants without loading a zone
+table because each record carries its own signed offset. The example
+formats that offset back to text for display. See the
+[accepted fields and errors](../README.md#read-and-write-a-utc-offset).
 
 ## Inverse conversion
 

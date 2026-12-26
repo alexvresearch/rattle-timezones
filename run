@@ -23,7 +23,7 @@ compile() {
 
 case "${1-example}" in
     example) compile examples/quickstart.rt ;;
-    test) compile tests/main.rt; compile tests/tzif.rt ;;
+    test) compile tests/main.rt; compile tests/tzif.rt; compile tests/offsets.rt ;;
     prove)
         if [ -n "${RATTLE_SOURCE-}" ]; then
             prove_from_source //:timezones

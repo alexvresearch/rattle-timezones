@@ -4,11 +4,12 @@
 <p align="center">
   <a href="#try-it">Quick start</a> ·
   <a href="examples/README.md">Examples</a> ·
+  <a href="#read-and-write-a-utc-offset">UTC offsets</a> ·
   <a href="#read-a-named-zone">Named zones</a> ·
   <a href="#choose-one-utc-instant">Local to UTC</a> ·
   <a href="#resolve-a-local-time">All matches</a> ·
   <a href="#convert-a-timestamp-column">DataFrame</a> ·
-  <a href="#reading-the-table">Offsets</a> ·
+  <a href="#reading-the-table">Tables</a> ·
   <a href="#use-from-another-project">Install</a> ·
   <a href="LICENSE">Apache 2.0</a>
 </p>
@@ -40,6 +41,51 @@ fn main() {
 9000 with offset 3600
 9000 with offset 1800
 ```
+
+## Read and write a UTC offset
+
+On `main`, use `parse_offset` when a local reading includes its UTC offset.
+Run [`./run examples/offsets.rt`](examples/offsets.rt) to recover both UTC
+instants for a repeated local reading.
+
+```rust
+use timezones::{LocalTime, format_offset, parse_offset};
+
+fn main() {
+    // The same local 01:00 occurred twice in New York on 3 November 2024.
+    for field in ["-04:00", "-05:00"] {
+        let reading = LocalTime { seconds: 1730595600, offset: parse_offset(field).unwrap() };
+        let utc = reading.to_utc().unwrap();
+        let offset = format_offset(reading.offset).unwrap();
+        println!("01:00{} maps to UTC {}", offset, utc);
+    }
+}
+```
+
+```text
+01:00-04:00 maps to UTC 1730610000
+01:00-05:00 maps to UTC 1730613600
+```
+
+- `parse_offset(&str) -> Result<i32, OffsetError>` reads one complete ASCII
+  field (`Z`, `+HH:MM` or `-HH:MM`) and gives seconds east of UTC.
+  A missing sign on a numeric field, whitespace, lowercase `z` or extra text
+  gives `OffsetError::Syntax`. After checking syntax, the parser requires
+  hours 00–23 and minutes 00–59. Larger values give `OffsetError::OutOfRange`.
+  `Z` and `+00:00` mean UTC. `-00:00` gives `OffsetError::Unknown`.
+- `format_offset(i32) -> Result<String, OffsetError>` writes `Z` for zero
+  and a signed field otherwise. A magnitude of 86,400 seconds or more gives
+  `OffsetError::OutOfRange`. Smaller offsets with leftover seconds give
+  `OffsetError::Subminute`.
+- `LocalTime::to_utc(self) -> Result<i64, Error>` subtracts the recorded
+  offset from the wall-clock second and returns `Error::Overflow` if the
+  result falls outside `i64`. It trusts the supplied offset, including
+  second-precision offsets from a table. To check a reading against named
+  zone rules, use [a zone lookup](#choose-one-utc-instant).
+
+The [AnTT proofs](proofs/Lib.antt) show that parsing a formatted offset
+recovers its original seconds and that keeping the offset lets a successful
+local conversion recover the original UTC instant.
 
 ## Read a named zone
 

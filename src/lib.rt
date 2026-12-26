@@ -7,7 +7,7 @@ ghost { from Prim.Native.Nat use ◌<◌ };
 ghost { from native.List use get_or, length };
 ghost { from RattleIntegers.Integer use pos };
 ghost { from RattleGenerated.Prelude use None };
-ghost { from std.List use [] };
+ghost { from std.List use [], ◌++◌ };
 ghost { from std.Path use ◌≡◌ };
 
 /// An offset in seconds east of UTC, starting at this UTC Unix second.
@@ -312,5 +312,93 @@ impl Zone {
         let offset = self.offset_at(utc)?;
         let Some(seconds) = utc.checked_add(offset as i64) else { return Err(ZoneError::Overflow); };
         Ok(LocalTime { seconds, offset })
+    }
+}
+
+/// An invalid offset field or an offset that cannot be written at minute precision.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum OffsetError {
+    /// Expected uppercase Z or a sign and two pairs of ASCII digits separated by a colon.
+    Syntax,
+    /// Hours exceed 23 or minutes exceed 59.
+    OutOfRange,
+    /// The field -00:00 leaves the offset unknown.
+    Unknown,
+    /// The signed seconds include a fraction of a minute.
+    Subminute,
+}
+
+fn read_byte(bytes: &[u8], index: usize) -> u8
+    requires inside { index < length bytes.now }
+    ensures { result ≡ get_or bytes.now index 0 }
+{
+    bytes[index]
+}
+
+fn two_digits(tens: u8, units: u8) -> Result<u8, OffsetError>
+    ensures { result ≡ specs.two_digits tens units }
+{
+    if !tens.is_ascii_digit() || !units.is_ascii_digit() { return Err(OffsetError::Syntax); }
+    Ok((tens - b'0') * 10 + (units - b'0'))
+}
+
+/// Read one complete Z or ±HH:MM field as seconds east of UTC.
+/// Accept +00:00, but reject -00:00 as unknown. Require HH <= 23 and MM <= 59.
+pub fn parse_offset(text: &str) -> Result<i32, OffsetError>
+    ensures { result ≡ specs.parse_offset text.now }
+{
+    let bytes = text.as_bytes();
+    if bytes.len() == 1 && read_byte(bytes, 0) == b'Z' { return Ok(0); }
+    if bytes.len() != 6 { return Err(OffsetError::Syntax); }
+    let sign = read_byte(bytes, 0);
+    if sign != b'+' && sign != b'-' { return Err(OffsetError::Syntax); }
+    if read_byte(bytes, 3) != b':' { return Err(OffsetError::Syntax); }
+    let hours = two_digits(read_byte(bytes, 1), read_byte(bytes, 2))?;
+    let minutes = two_digits(read_byte(bytes, 4), read_byte(bytes, 5))?;
+    if hours > 23 || minutes > 59 { return Err(OffsetError::OutOfRange); }
+    let seconds = (hours as i32) * 3600 + (minutes as i32) * 60;
+    if sign == b'-' {
+        if seconds == 0 { return Err(OffsetError::Unknown); }
+        return Ok(-seconds);
+    }
+    Ok(seconds)
+}
+
+fn push_digits(text: &mut String, value: u32)
+    requires pair { value < 100 }
+    ensures { text.new ≡ text.old ++ specs.digits value }
+{
+    text.push((b'0' + (value / 10) as u8) as char);
+    text.push((b'0' + (value % 10) as u8) as char);
+}
+
+/// Write Z for UTC or ±HH:MM for an exact whole-minute offset under one day.
+/// Check the magnitude before testing minute precision. Never round.
+pub fn format_offset(offset: i32) -> Result<String, OffsetError>
+    ensures { result ≡ specs.format_offset offset }
+{
+    let seconds = offset.unsigned_abs();
+    if seconds >= 86400 { return Err(OffsetError::OutOfRange); }
+    if seconds % 60 != 0 { return Err(OffsetError::Subminute); }
+    let mut text = String::with_capacity(6);
+    if seconds == 0 {
+        text.push('Z');
+    } else {
+        text.push(if offset < 0 { '-' } else { '+' });
+        push_digits(&mut text, seconds / 3600);
+        text.push(':');
+        push_digits(&mut text, seconds / 60 % 60);
+    }
+    Ok(text)
+}
+
+impl LocalTime {
+    /// Subtract this reading's recorded offset, reporting overflow.
+    /// This uses the supplied offset directly without consulting a zone.
+    pub fn to_utc(self) -> Result<i64, Error>
+        ensures { result ≡ specs.recorded_utc self }
+    {
+        let Some(utc) = self.seconds.checked_sub(self.offset as i64) else { return Err(Error::Overflow); };
+        Ok(utc)
     }
 }

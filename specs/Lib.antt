@@ -1,11 +1,12 @@
-from Prim.Native.Nat use ◌-◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
 from native.Bool use eqb, ltb
 from native.List use get_or, length
 from Rattle.core.specs.Numbers.Int use greatest, least, saturated
+from Rattle.core.specs.Text.Char use is_ascii_digit
 from Rattle.timezones.types use
-  Ambiguity, Error, LocalError, LocalTime, OffsetBounds, Transition, TypeChange, Zone, ZoneError
+  Ambiguity, Error, LocalError, LocalTime, OffsetBounds, OffsetError, Transition, TypeChange, Zone, ZoneError
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
-from RattleIntegers.Integer use pos, leb_ℤ, ltb_ℤ, ℤ, ◌+ℤ◌, ◌-ℤ◌
+from RattleIntegers.Integer use magnitude, neg_ℤ, pos, leb_ℤ, ltb_ℤ, ℤ, ◌+ℤ◌, ◌-ℤ◌
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 
@@ -153,3 +154,53 @@ to_utc zone seconds policy =
   let first = first_candidate zone.bounds seconds in
   let last = last_candidate zone.bounds seconds in
   choose policy (zone_resolve zone seconds first last)
+
+-- Read ASCII digits before checking field ranges, even if the hours are too large.
+abbrev pub two_digits : ℕ → ℕ → Result ℕ OffsetError
+two_digits tens units =
+  cond (is_ascii_digit tens && is_ascii_digit units)
+    (Ok ((tens - 48) * 10 + (units - 48))) (Err OffsetError.Syntax)
+
+abbrev pub signed_seconds : ℕ → Result ℕ OffsetError → Result ℕ OffsetError → Result ℤ OffsetError
+signed_seconds _ (Err error) _ = Err error
+signed_seconds _ (Ok _) (Err error) = Err error
+signed_seconds sign (Ok hours) (Ok minutes) =
+  let seconds = hours * 3600 + minutes * 60 in
+  cond (ltb 23 hours || ltb 59 minutes) (Err OffsetError.OutOfRange)
+    (cond (eqb sign 45)
+      (cond (eqb seconds 0) (Err OffsetError.Unknown) (Ok (neg_ℤ (pos seconds))))
+      (Ok (pos seconds)))
+
+-- Z is 90, '+' is 43, '-' is 45 and ':' is 58.
+abbrev pub parse_offset : List ℕ → Result ℤ OffsetError
+parse_offset bytes =
+  let sign = get_or bytes 0 0 in
+  cond (eqb (length bytes) 1 && eqb sign 90) (Ok (pos 0))
+    (cond (eqb (length bytes) 6 && (eqb sign 43 || eqb sign 45) && eqb (get_or bytes 3 0) 58)
+      (signed_seconds sign (two_digits (get_or bytes 1 0) (get_or bytes 2 0))
+                           (two_digits (get_or bytes 4 0) (get_or bytes 5 0)))
+      (Err OffsetError.Syntax))
+
+abbrev pub digits : ℕ → List ℕ
+digits value = [ 48 + value / 10, 48 + value % 10 ]
+
+-- Zero has one canonical spelling. Every other field carries its sign.
+abbrev pub field : ℤ → List ℕ
+field offset =
+  let seconds = magnitude offset in
+  let sign = cond (ltb_ℤ offset (pos 0)) 45 43 in
+  cond (eqb seconds 0) [ 90 ]
+    ([ sign ] ++ digits (seconds / 3600) ++ [ 58 ] ++ digits (seconds / 60 % 60))
+
+abbrev pub format_offset : ℤ → Result (List ℕ) OffsetError
+format_offset offset =
+  let seconds = magnitude offset in
+  cond (ltb seconds 86400)
+    (cond (eqb (seconds % 60) 0) (Ok (field offset)) (Err OffsetError.Subminute))
+    (Err OffsetError.OutOfRange)
+
+-- Subtract the recorded offset in the mathematical integers before checking i64.
+abbrev pub recorded_utc : LocalTime → Result ℤ Error
+recorded_utc reading =
+  let utc = reading.seconds -ℤ reading.offset in
+  cond (leb_ℤ (least 64) utc && leb_ℤ utc (greatest 64)) (Ok utc) (Err Error.Overflow)

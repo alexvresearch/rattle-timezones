@@ -1,15 +1,17 @@
 from RattleGenerated.Prelude use Ok, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.timezones.crate.needs {𝓁} as goal
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.core.specs.Numbers.Int use Fits
-from Rattle.timezones.specs use first_candidate, last_candidate, offset_bounds
-from Rattle.timezones.types use OffsetBounds
-from RattleIntegers.Integer use eqb_ℤ, leb_ℤ, ltb_ℤ, pos, ℤ, ◌-ℤ◌, ◌≤ℤ◌
+from Rattle.timezones.specs use
+    first_candidate, format_offset, last_candidate, local, offset_bounds, parse_offset, recorded_utc
+from Rattle.timezones.types use LocalTime, OffsetBounds
+from RattleIntegers.Integer use eqb_ℤ, leb_ℤ, ltb_ℤ, negsuc, pos, ℤ, ◌-ℤ◌, ◌≤ℤ◌
 from native.List use get_elem?-eq-get_or
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
-from std.List use List, [], ◌∷◌
+from std.List use List, [], append_assoc, ◌∷◌
 from std.Path use ◌≡◌
 
 pub ruleset default_tactic = (auto)
@@ -51,3 +53,29 @@ read_instant-returns known =
     let at = known.element-instants.is in
     let same = get_elem?-eq-get_or known.args.instants.now (pos 0) (at_bound known.args.instants.now known.args.index at) in
     grind only (same, at)
+
+pub read_byte-returns : goal.read_byte-returns-goal
+read_byte-returns known =
+    let at = known.element-bytes.is in
+    let same = get_elem?-eq-get_or known.args.bytes.now 0 (at_bound known.args.bytes.now known.args.index at) in
+    grind only (same, at)
+
+-- Recording the offset makes forward conversion reversible even in a fold.
+pub recorded_utc_inverse : (utc offset : ℤ) (reading : LocalTime)
+    → Fits 64 utc
+    → local utc (Ok offset) ≡ Ok reading
+    → recorded_utc reading ≡ Ok utc
+recorded_utc_inverse utc offset reading fits converted = grind
+
+-- Every field the writer accepts denotes the original number of seconds.
+pub read_formatted : (offset : ℤ) (text : List ℕ)
+    → format_offset offset ≡ Ok text
+    → parse_offset text ≡ Ok offset
+read_formatted (pos n) text written = grind
+read_formatted (negsuc n) text written = grind
+
+pub push_digits-returns : goal.push_digits-returns-goal
+push_digits-returns known =
+    let value = known.args.value in
+    let joined = append_assoc known.args.text.old [ 48 + value / 10 ] [ 48 + value % 10 ] in
+    grind only (known.requires.pair, known.push.ensures.value, known.push-2.ensures.value, joined)
