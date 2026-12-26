@@ -1,0 +1,20 @@
+// Append to the generated America/New_York table for --years 2040 2041.
+fn main() {
+    let zone = load_zone().unwrap();
+    let start = zone.start_inclusive().unwrap();
+    let end = zone.end_exclusive().unwrap();
+    assert_eq!(start, 2208988800);
+    assert_eq!(end, 2240611200);
+    assert_eq!(zone.offset_at(start - 1), Err(ZoneError::OutsideRange));
+    assert_eq!(zone.offset_at(end), Err(ZoneError::OutsideRange));
+
+    // Under this file's rules, 01:00 repeats on 4 November 2040.
+    let local = 2235603600;
+    let matches = zone.resolve_local_in(local, start, end - 1).unwrap();
+    assert_eq!(matches, vec![2235618000, 2235621600]);
+    for utc in matches {
+        let reading = zone.to_local(utc).unwrap();
+        assert_eq!(reading.seconds, local);
+        println!("UTC {} has offset {}", utc, reading.offset);
+    }
+}

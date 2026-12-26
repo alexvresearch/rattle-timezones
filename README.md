@@ -13,8 +13,9 @@
 </p>
 
 Convert UTC Unix seconds to wall-clock seconds or find every UTC instant that
-matches a local reading. Supply an offset table or extract the explicit changes
-from a local zoneinfo file. The library ships no zone data and fetches none.
+matches a local reading. Supply an offset table or extract changes from a local
+zoneinfo file, including future years covered by its rules. The library ships
+no zone data and fetches none.
 
 ## Try it
 
@@ -67,13 +68,40 @@ provides two UTC lookups, `zone.offset_at(utc)` and `zone.to_local(utc)`.
 
 - Type zero covers seconds before the first change. Each later type applies
   from its change until the next one.
-- `zone.end_exclusive()` returns the last transition time as `Some(last)`.
+- `zone.start_inclusive()` returns `None` for this constructor.
+  `zone.end_exclusive()` returns the last transition time as `Some(last)`.
   From that instant onward both lookups return `ZoneError::OutsideRange`
   because they do not evaluate footer rules. An empty change list describes
   a fixed zone with no end (`None`), so pass it only when type zero applies
   everywhere.
 - `to_local` returns `ZoneError::Overflow` if adding the offset exceeds `i64`.
   `offset_at` can still return the offset at that instant.
+
+### Generate future years
+
+On `main`, run `./examples/tzif/run.sh --future` to look up both occurrences
+of local 01:00 on 4 November 2040 under New York’s current rules. To generate
+the same table for your own program, use
+
+```sh
+python3 tools/tzif.py /usr/share/zoneinfo/America/New_York --years 2040 2041 > zone.rt
+```
+
+Append your code to `zone.rt` and call `load_zone().unwrap()` as in
+[future.rt](examples/tzif/future.rt). The first year is included and the
+second is excluded. Both boundaries are midnight on 1 January **UTC**.
+The extractor combines explicit changes with fixed offsets or recurring
+`Mmonth.week.weekday` rules from the same file. It rejects unsupported rules
+when the requested years depend on them. Future offsets are projections.
+Regenerate the table after updating your host’s zone data.
+
+The generated function calls `bounded_transition_table(offsets, changes, start, end)`.
+This checks `start < end` first, then validates the same records as
+`transition_table`. Callers supplying their own tables must include every
+change needed for that UTC interval. Type zero applies before the first
+change and the final offset continues up to `end`. Even with no changes,
+`zone.start_inclusive()` is `Some(start)` and `zone.end_exclusive()` is
+`Some(end)`. A query outside this interval returns `ZoneError::OutsideRange`.
 
 ### Search a named zone by local time
 
@@ -91,15 +119,14 @@ assert_eq!(matches, vec![1730610000, 1730613600]);
   A narrower window can omit part of a fold. An empty vector means there is no
   match in the window. Check that the window covers all plausible offsets
   before treating an empty result as a skipped time.
-- A reversed window or a `last` at or beyond `end_exclusive()` returns
-  `ZoneError::OutsideRange`, even if an earlier match is known. This avoids
-  silently clipping a request that needs future rules.
-- For a fixed zone, use `i64::MIN` and `i64::MAX` to search all UTC seconds.
+- A reversed window or a window crossing either coverage bound returns
+  `ZoneError::OutsideRange`, even if a match lies inside coverage.
+- For an unbounded fixed zone, use `i64::MIN` and `i64::MAX` to search all UTC seconds.
   If a window includes an integer limit and a match lies beyond that limit,
   the call returns `ZoneError::Overflow` when no match fits the window.
 
-AnTT covers the Rattle constructor and lookups. The host byte decoder has
-separate Python tests.
+AnTT covers the Rattle constructors and lookups. Separate Python tests cover
+the byte decoder and compare generated offsets with the host’s `zoneinfo`.
 
 ## Resolve a local time
 
@@ -188,4 +215,4 @@ to a bootstrapped Rattle checkout.
 
 ## Next steps
 
-Evaluate TZif footer rules beyond the explicit transition table.
+Support Julian day rules in TZif footers.

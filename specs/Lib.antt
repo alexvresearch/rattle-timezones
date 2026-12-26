@@ -73,7 +73,7 @@ valid_offsets (offset ∷ rest) = ltb_ℤ (least 32) offset && valid_offsets res
 -- The start of the final interval is the exclusive end of explicit coverage.
 abbrev pub build : List ℤ → Option ℤ → List TypeChange → List Transition → Result Zone ZoneError
 build offsets previous [] transitions =
-  Ok (record { initial = get_or offsets 0 (pos 0); transitions = transitions; end = previous })
+  Ok (record { initial = get_or offsets 0 (pos 0); transitions = transitions; start = None; end = previous })
 build offsets previous (change ∷ rest) transitions =
   let next : Transition = record { at = change.at; offset = get_or offsets change.index (pos 0) } in
   cond (unordered previous change.at) (Err ZoneError.Unordered)
@@ -86,6 +86,16 @@ table offsets changes =
   cond (eqb (length offsets) 0 || ltb 256 (length offsets)) (Err ZoneError.TypeCount)
     (cond (valid_offsets offsets) (build offsets None changes []) (Err ZoneError.InvalidOffset))
 
+-- A caller declaring coverage supplies all changes through the exclusive end.
+abbrev pub with_bounds : ℤ → ℤ → Result Zone ZoneError → Result Zone ZoneError
+with_bounds _ _ (Err error) = Err error
+with_bounds start end (Ok zone) =
+  Ok (record { initial = zone.initial; transitions = zone.transitions; start = Some start; end = Some end })
+
+abbrev pub bounded_table : List ℤ → List TypeChange → ℤ → ℤ → Result Zone ZoneError
+bounded_table offsets changes start end =
+  cond (ltb_ℤ start end) (with_bounds start end (table offsets changes)) (Err ZoneError.OutsideRange)
+
 abbrev pub zone_result : {A : Type 0} → Result A Error → Result A ZoneError
 zone_result (Ok value) = Ok value
 zone_result (Err Error.Overflow) = Err ZoneError.Overflow
@@ -93,7 +103,7 @@ zone_result (Err Error.Unordered) = Err ZoneError.Unordered
 
 abbrev pub zone_offset : Zone → ℤ → Result ℤ ZoneError
 zone_offset zone utc =
-  cond (ends zone.end utc)
+  cond (starts zone.start utc && ends zone.end utc)
     (zone_result (lookup utc None zone.initial zone.transitions))
     (Err ZoneError.OutsideRange)
 
@@ -101,9 +111,9 @@ abbrev pub zone_local : ℤ → Result ℤ ZoneError → Result LocalTime ZoneEr
 zone_local _ (Err error) = Err error
 zone_local utc (Ok offset) = zone_result (local utc (Ok offset))
 
--- The whole inclusive UTC window must precede the first unknown second.
+-- The whole inclusive UTC window must lie within coverage.
 abbrev pub zone_resolve : Zone → ℤ → ℤ → ℤ → Result (List ℤ) ZoneError
 zone_resolve zone seconds first last =
-  cond (leb_ℤ first last && ends zone.end last)
+  cond (leb_ℤ first last && starts zone.start first && ends zone.end last)
     (zone_result (resolve_window first last seconds zone.initial None zone.initial zone.transitions []))
     (Err ZoneError.OutsideRange)

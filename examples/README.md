@@ -2,8 +2,8 @@
 
 Use Unix seconds for UTC instants and signed seconds east of UTC for offsets.
 For a caller-supplied table, give the initial offset and all changes in UTC
-order. Its last offset continues indefinitely. A named zone has an explicit
-coverage limit when it contains transitions.
+order. Its last offset continues indefinitely. Check both UTC coverage
+bounds on a named zone before querying it.
 
 Run these examples from the repository root. The named zone example uses Python 3 and a host zoneinfo file. The last example needs a local `rattle-dataframe` checkout passed to [dataframe/run.sh](dataframe/run.sh).
 
@@ -11,6 +11,7 @@ Run these examples from the repository root. The named zone example uses Python 
 ./run example
 ./run examples/resolve.rt
 ./examples/tzif/run.sh
+./examples/tzif/run.sh --future
 ./examples/dataframe/run.sh ../rattle-dataframe
 ```
 
@@ -42,25 +43,78 @@ Searching only from UTC `1730613600` would return the second reading alone.
 An empty result is specific to the chosen window. A request crossing the end
 of explicit coverage fails with `ZoneError::OutsideRange`.
 
+### Future dates
+
+`./examples/tzif/run.sh --future` compiles a one-year table with
+[future.rt](tzif/future.rt). These commands reproduce the example with the
+host’s New York file.
+
+```sh
+mkdir -p .work
+python3 tools/tzif.py /usr/share/zoneinfo/America/New_York --years 2040 2041 > .work/zone.rt
+cat examples/tzif/future.rt >> .work/zone.rt
+./run .work/zone.rt
+```
+
+```text
+UTC 2235618000 has offset -14400
+UTC 2235621600 has offset -18000
+```
+
+Both instants map to local 01:00 on 4 November 2040 under the file’s rules.
+The generated zone covers UTC seconds `[2208988800, 2240611200)`. The inverse
+lookup takes an inclusive window, so the example searches from `start` to
+`end - 1`. Requesting even one second beyond either bound fails with
+`ZoneError::OutsideRange`.
+
+`--years FIRST END` accepts `2 <= FIRST < END <= 9999`. Each boundary is
+1 January at midnight UTC. Python callers can use `read_years(data, first_year,
+end_year)` to get `offsets`, `changes`, `start` and `end` directly. The
+extractor uses explicit records first, then the footer if the requested range
+extends beyond them. It checks that the footer offset agrees with the final
+explicit record. A transition-free file with a nonempty footer uses that rule
+throughout the requested years.
+
+- Fixed rules support signed offsets such as `<+0545>-5:45`. POSIX counts
+  seconds west of UTC. The generated offsets count east.
+- Recurring rules require two `Mmonth.week.weekday[/time]` dates, such as
+  `EST5EDT,M3.2.0,M11.1.0`. Sunday is 0 and week 5 means the last occurrence.
+  The extractor computes each UTC instant from the wall clock and the offset
+  in effect just before the change. It includes neighboring years for changes
+  that cross New Year in UTC. The default clock is 02:00. TZif v3 permits
+  signed switch times through 167:59:59 in magnitude.
+- The tool rejects missing rules after explicit transitions, Julian dates,
+  implicit daylight saving schedules, coincident or nonalternating switches,
+  equal standard and daylight offsets, and offsets of 24 hours or more in
+  magnitude. Recurring rules require a final explicit transition in year 2
+  or later if there is one. The output also respects the limits below.
+
+### File limits and tests
+
 The extractor follows [RFC 9636, Section 3](https://www.rfc-editor.org/rfc/rfc9636.html#section-3).
 It checks both header sizes and counts, skips the old 32-bit block, and
 decodes the 64-bit transition times, type indices and signed offsets. It
 checks the type records, designations, indicator arrays and footer framing.
-The older block’s contents are outside this check. Files with transitions
-use only the explicit intervals, regardless of the footer rule. A file with
-no transitions and an empty footer uses type zero everywhere. A transition-free
-file with `UTC0` or `GMT0` also works if its only type has the matching name,
-zero offset and no daylight saving.
+The older block’s contents are outside this check. Without `--years`, files
+with transitions use only the explicit intervals, regardless of the footer
+rule. A file with no transitions and an empty footer uses type zero everywhere.
+A transition-free file with `UTC0` or `GMT0` also works if its only type has
+the matching name, zero offset and no daylight saving.
 
 - `Truncated` indicates an incomplete header, block or footer.
-- `Malformed` covers invalid counts, references, order, flags or framing.
+- `Malformed` covers invalid counts, references, order, flags, framing or
+  disagreement at the start of a requested footer extension.
 - `Unsupported` covers versions outside v2 and v3, leap seconds, unspecified
-  `-00` types, and other nonempty footers on files without transitions. The extractor
+  `-00` types, and footer rules outside the selected mode. The extractor
   accepts at most 1 MiB per file, 256 types and 4,096 transitions per block.
 
 Run `./run test` for the Rattle tests and
-`python3 -B -m unittest discover -s tests -p test_tzif.py` for the parser.
-The parser fixtures are synthetic and include a cut at every byte boundary.
+`python3 -B -m unittest discover -s tests -p test_tzif.py` with Python 3.9+
+for the parser. Synthetic fixtures include a cut at every byte boundary
+and two changes two seconds apart. Host checks load the same bytes through
+`zoneinfo.ZoneInfo.from_file` and compare offsets on both sides of changes
+between 2036 and 2051, including Lord Howe Island and the Chatham Islands.
+Missing host files are skipped.
 
 ## Timestamp columns
 

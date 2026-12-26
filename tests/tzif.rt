@@ -1,4 +1,30 @@
-use timezones::{LocalTime, TypeChange, ZoneError, transition_table};
+use timezones::{LocalTime, TypeChange, ZoneError, bounded_transition_table, transition_table};
+
+fn bounded() {
+    // The final change remains in effect through end - 1.
+    let records = [TypeChange { at: 7200, index: 1 }];
+    let zone = bounded_transition_table(&[3600, 1800], &records, 5400, 7201).unwrap();
+    assert_eq!(zone.start_inclusive(), Some(5400));
+    assert_eq!(zone.end_exclusive(), Some(7201));
+    assert_eq!(zone.offset_at(5399), Err(ZoneError::OutsideRange));
+    assert_eq!(zone.to_local(5399), Err(ZoneError::OutsideRange));
+    assert_eq!(zone.offset_at(5400), Ok(3600));
+    assert_eq!(zone.to_local(7200), Ok(LocalTime { seconds: 9000, offset: 1800 }));
+    assert_eq!(zone.offset_at(7201), Err(ZoneError::OutsideRange));
+    assert_eq!(zone.resolve_local_in(9000, 5400, 7200), Ok(vec![5400, 7200]));
+    assert_eq!(zone.resolve_local_in(9000, 5399, 7200), Err(ZoneError::OutsideRange));
+    assert_eq!(zone.resolve_local_in(9000, 5400, 7201), Err(ZoneError::OutsideRange));
+
+    let fixed = bounded_transition_table(&[20700], &[], 0, 1).unwrap();
+    assert_eq!(fixed.end_exclusive(), Some(1));
+    assert_eq!(fixed.offset_at(0), Ok(20700));
+    assert_eq!(fixed.offset_at(1), Err(ZoneError::OutsideRange));
+    assert_eq!(bounded_transition_table(&[0], &[], 1, 1), Err(ZoneError::OutsideRange));
+    assert_eq!(bounded_transition_table(&[0], &[], 2, 1), Err(ZoneError::OutsideRange));
+    assert_eq!(bounded_transition_table(&[0], &records, 0, 7201), Err(ZoneError::TypeIndex));
+    assert_eq!(bounded_transition_table(&[0, 1], &[records[0], records[0]], 0, 7201),
+               Err(ZoneError::Unordered));
+}
 
 // Exhaust small offsets and inclusive windows against the public forward conversion.
 fn compare_forward() {
@@ -70,6 +96,7 @@ fn inverse() {
 }
 
 fn main() {
+    bounded();
     inverse();
     compare_forward();
 
@@ -78,6 +105,7 @@ fn main() {
         TypeChange { at: 2208988800, index: 0 },
     ];
     let zone = transition_table(&[-18000, -14400], &records).unwrap();
+    assert_eq!(zone.start_inclusive(), None);
     assert_eq!(zone.end_exclusive(), Some(2208988800));
     assert_eq!(zone.offset_at(i64::MIN), Ok(-18000));
     assert_eq!(zone.offset_at(-3600), Ok(-14400));

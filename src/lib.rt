@@ -112,7 +112,7 @@ fn resolve_window(local: i64, initial: i32, transitions: &[Transition],
     Ok(instants)
 }
 
-/// One explicit TZif transition and its zero-based local time type.
+/// One UTC transition and its zero-based local time type.
 #[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
 pub struct TypeChange {
     pub at: i64,
@@ -129,17 +129,18 @@ pub enum ZoneError {
     InvalidOffset,
     /// Two transitions have equal or decreasing UTC seconds.
     Unordered,
-    /// The UTC second or window is outside explicit coverage, or the window is reversed.
+    /// The UTC second or window is outside coverage, or the requested range is invalid.
     OutsideRange,
     /// The converted second is outside the signed 64-bit range.
     Overflow,
 }
 
-/// A decoded explicit transition table. The last transition ends coverage.
+/// A decoded transition table with optional UTC coverage bounds.
 #[derive(Clone, Debug, Drop, PartialEq, Eq)]
 pub struct Zone {
     initial: i32,
     transitions: Vec<Transition>,
+    start: Option<i64>,
     end: Option<i64>,
 }
 
@@ -179,7 +180,20 @@ pub fn transition_table(offsets: &[i32], changes: &[TypeChange]) -> Result<Zone,
         transitions.push(Transition { at: change.at, offset });
         previous = Some(change.at);
     }
-    Ok(Zone { initial, transitions, end: previous })
+    Ok(Zone { initial, transitions, start: None, end: previous })
+}
+
+/// Declare coverage for a complete table over the nonempty UTC range [start, end).
+/// Type zero applies before the first change. The final offset lasts until end.
+pub fn bounded_transition_table(offsets: &[i32], changes: &[TypeChange],
+                                start: i64, end: i64) -> Result<Zone, ZoneError>
+    ensures { result ≡ specs.bounded_table offsets.now changes.now start end }
+{
+    if start >= end { return Err(ZoneError::OutsideRange); }
+    let mut zone = transition_table(offsets, changes)?;
+    zone.start = Some(start);
+    zone.end = Some(end);
+    Ok(zone)
 }
 
 impl Zone {
@@ -190,6 +204,9 @@ impl Zone {
         ensures { result ≡ specs.zone_resolve self.now local first last }
     {
         if first > last { return Err(ZoneError::OutsideRange); }
+        if let Some(start) = self.start {
+            if first < start { return Err(ZoneError::OutsideRange); }
+        }
         if let Some(end) = self.end {
             if last >= end { return Err(ZoneError::OutsideRange); }
         }
@@ -200,15 +217,23 @@ impl Zone {
         }
     }
 
-    /// First UTC second requiring a footer rule, or None for a fixed zone.
+    /// First covered UTC second, or None when there is no lower bound.
+    pub fn start_inclusive(&self) -> Option<i64>
+        ensures { result ≡ self.now.start }
+    { self.start }
+
+    /// First UTC second past coverage, or None when there is no upper bound.
     pub fn end_exclusive(&self) -> Option<i64>
         ensures { result ≡ self.now.end }
     { self.end }
 
-    /// Return the signed offset while the explicit transition data covers this second.
+    /// Return the signed offset while the table covers this second.
     pub fn offset_at(&self, utc: i64) -> Result<i32, ZoneError>
         ensures { result ≡ specs.zone_offset self.now utc }
     {
+        if let Some(start) = self.start {
+            if utc < start { return Err(ZoneError::OutsideRange); }
+        }
         if let Some(end) = self.end {
             if utc >= end { return Err(ZoneError::OutsideRange); }
         }
@@ -219,7 +244,7 @@ impl Zone {
         }
     }
 
-    /// Convert within the explicit coverage only. A fixed zone has no upper bound.
+    /// Convert only within the table's UTC coverage.
     pub fn to_local(&self, utc: i64) -> Result<LocalTime, ZoneError>
         ensures { result ≡ specs.zone_local utc (specs.zone_offset self.now utc) }
     {

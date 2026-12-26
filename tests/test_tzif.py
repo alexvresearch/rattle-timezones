@@ -1,9 +1,14 @@
-"""Public loader tests using small synthetic TZif files."""
+"""Public loader tests using synthetic records and host zoneinfo files."""
 
+from datetime import datetime, timezone
+from io import BytesIO
+from pathlib import Path
 import struct
 import unittest
+from zoneinfo import TZPATH, ZoneInfo
 
-from tools.tzif import MAX_BYTES, MAX_TRANSITIONS, Malformed, Truncated, Unsupported, read_tzif
+from tools.tzif import (MAX_BYTES, MAX_TRANSITIONS, Malformed, Truncated,
+                        Unsupported, read_tzif, read_years)
 
 
 def header(version, times, types, chars, *, leap=0, flags=0):
@@ -18,6 +23,99 @@ def fixture(version=b"2", times=(-2208988800, 2208988800), indices=b"\x01\x00",
     return (legacy + header(version, len(times), len(offsets), len(names))
             + b"".join(struct.pack(">q", t) for t in times)
             + indices + records + names + footer)
+
+
+class YearsTest(unittest.TestCase):
+    def test_fixed_offset_without_records(self):
+        nepal = fixture(times=(), indices=b"", offsets=(20700,), names=b"+0545\0",
+                        footer=b"\n<+0545>-5:45\n")
+        zone = read_years(nepal, 2040, 2041)
+        self.assertEqual((zone.start, zone.end), (2208988800, 2240611200))
+        self.assertEqual(zone.offsets, (20700,))
+        self.assertEqual(zone.changes, ())
+
+    def test_explicit_to_recurring(self):
+        # January 2040 starts on Sunday. The last explicit change is at the
+        # lower bound. POSIX specifies both switches in pre-transition time.
+        zone = read_years(fixture(footer=b"\nSTD5DST,M3.2.0,M11.1.0\n"), 2040, 2041)
+        self.assertEqual(zone.offsets, (-18000, -14400))
+        self.assertEqual(zone.changes, ((2215062000, 1), (2235621600, 0)))
+
+    def test_two_seconds_of_daylight(self):
+        # Both events lie between adjacent minute readings on 1 January.
+        data = fixture(times=(), indices=b"", offsets=(0, 3600),
+                       footer=b"\nSTD0DST,M1.1.0/1:00:01,M1.1.0/2:00:03\n")
+        zone = read_years(data, 2040, 2041)
+        self.assertEqual(zone.changes, ((zone.start + 3601, 1), (zone.start + 3603, 0)))
+
+    def test_southern_half_hour(self):
+        data = fixture(times=(), indices=b"", offsets=(37800, 39600),
+                       footer=b"\n<+1030>-10:30<+11>-11,M10.1.0,M4.1.0\n")
+        zone = read_years(data, 2040, 2041)
+        # January starts in daylight time. Local 02:00 on 1 April and 7 October
+        # falls on the previous UTC day in both cases.
+        self.assertEqual(zone.offsets, (39600, 37800))
+        self.assertEqual(zone.changes, ((2216818800, 1), (2233150200, 0)))
+
+    def test_last_weekday_and_extended_times(self):
+        data = fixture(version=b"3", times=(), indices=b"", offsets=(3600, 7200),
+                       footer=b"\nSTD-1DST,M3.5.0/-1,M10.5.0/26\n")
+        zone = read_years(data, 2040, 2041)
+        # March has four Sundays in 2040. The switch at -1 is on Saturday.
+        self.assertEqual(zone.changes, ((2216239200, 1), (2235081600, 0)))
+
+    def test_new_year_in_utc(self):
+        # The first Sunday of January 2040 starts in December 2039 UTC.
+        data = fixture(times=(), indices=b"", offsets=(3600, 7200),
+                       footer=b"\nSTD-1DST,M1.1.0/0,M7.1.0/0\n")
+        zone = read_years(data, 2039, 2040)
+        self.assertEqual(zone.changes[-1], (zone.end - 3600, 1))
+        self.assertEqual(read_years(data, 2040, 2041).offsets[0], 7200)
+
+    def test_last_switch_already_explicit(self):
+        data = fixture(times=(2215062000,), indices=b"\x01",
+                       footer=b"\nSTD5DST,M3.2.0,M11.1.0\n")
+        zone = read_years(data, 2040, 2041)
+        self.assertEqual(zone.changes, ((2215062000, 1), (2235621600, 0)))
+        with self.assertRaises(Malformed):
+            read_years(fixture(footer=b"\nSTD4\n"), 2040, 2041)
+
+    def test_reject_unsupported_rules(self):
+        for rule in (b"", b"<-00>5", b"STD24", b"STD5DST", b"STD5DST,J60,J300",
+                     b"STD5DST,60,300", b"STD5DST,M13.1.0,M11.1.0",
+                     b"STD5DST,M3.2.0/0,M11.1.0/168", b"STD5DST5,M3.2.0,M11.1.0",
+                     b"STD5DST,M3.2.0/-1,M11.1.0", b"STD5DST,M3.2.0/2u,M11.1.0",
+                     b"STD5DST,M3.2.0/2:60,M11.1.0", b"STD5DST,M3.2.0/1,M3.2.0/2"):
+            with self.subTest(rule=rule), self.assertRaises(Unsupported):
+                read_years(fixture(footer=b"\n" + rule + b"\n"), 2040, 2041)
+        # A window strictly before the unknown tail needs no rule.
+        self.assertEqual(read_years(fixture(), 2039, 2040).offsets, (-14400,))
+
+    def test_bounds_and_limits(self):
+        data = fixture(footer=b"\nSTD5DST,M3.2.0,M11.1.0\n")
+        for start, end in ((1, 2041), (2040, 2040), (2041, 2040), (2040, 10000), (2040, 5000)):
+            with self.subTest(bounds=(start, end)), self.assertRaises(Unsupported):
+                read_years(data, start, end)
+
+    def test_host_zoneinfo(self):
+        for key in ("America/New_York", "Europe/London", "Australia/Lord_Howe",
+                    "Pacific/Chatham", "Asia/Kathmandu", "Etc/GMT-5"):
+            with self.subTest(zone=key):
+                path = next((Path(root, key) for root in TZPATH if Path(root, key).is_file()), None)
+                if path is None:
+                    self.skipTest(f"no local TZif for {key}")
+                data = path.read_bytes()
+                expected = ZoneInfo.from_file(BytesIO(data))
+                zone = read_years(data, 2036, 2051)
+                offset = zone.offsets[0]
+                start = zone.start
+                for end, index in zone.changes + ((zone.end, 0),):
+                    # Check both sides of every generated boundary and each interval.
+                    self.assertLess(start, end)
+                    for utc in (start, (start + end) // 2, end - 1):
+                        local = datetime.fromtimestamp(utc, timezone.utc).astimezone(expected)
+                        self.assertEqual(offset, local.utcoffset().total_seconds(), local)
+                    start, offset = end, zone.offsets[index]
 
 
 class LoaderTest(unittest.TestCase):
