@@ -1,0 +1,4 @@
+.codegraph/
+.work/
+.DS_Store
+bazel-*

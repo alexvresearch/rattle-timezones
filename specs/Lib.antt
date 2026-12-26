@@ -1,0 +1,28 @@
+from Rattle.core.specs.Numbers.Int use greatest, least
+from Rattle.timezones.types use Error, LocalTime, Transition
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIntegers.Integer use leb_ℤ, ℤ, ◌+ℤ◌
+from std.Bool use Bool, cond, false, ◌&&◌
+from std.List use List, [], ◌∷◌
+
+-- A duplicate UTC instant is just as invalid as a reversal.
+abbrev pub unordered : Option ℤ → ℤ → Bool
+unordered None _ = false
+unordered (Some last) at = leb_ℤ at last
+
+-- Use the last offset whose UTC start is at or before the instant.
+-- Check strict ordering even on the part of the table beyond it.
+abbrev pub lookup : (utc : ℤ) → Option ℤ → (offset : ℤ) → List Transition → Result ℤ Error
+lookup _ _ offset [] = Ok offset
+lookup utc previous offset (change ∷ rest) =
+  cond (unordered previous change.at) (Err Error.Unordered)
+    (lookup utc (Some change.at) (cond (leb_ℤ change.at utc) change.offset offset) rest)
+
+-- Addition in the mathematical integers, followed by a signed 64-bit range check.
+abbrev pub local : ℤ → Result ℤ Error → Result LocalTime Error
+local _ (Err error) = Err error
+local utc (Ok offset) =
+  let seconds = utc +ℤ offset in
+  cond (leb_ℤ (least 64) seconds && leb_ℤ seconds (greatest 64))
+    (Ok (record { seconds = seconds; offset = offset }))
+    (Err Error.Overflow)

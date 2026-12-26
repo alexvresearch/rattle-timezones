@@ -1,0 +1,10 @@
+use timezones::{Transition, to_local};
+
+fn main() {
+    // Moving the clock back half an hour repeats a local time.
+    let changes = [Transition { at: 7200, offset: 1800 }];
+    let earlier = to_local(5400, 3600, &changes).unwrap();
+    let later = to_local(7200, 3600, &changes).unwrap();
+    println!("{} with offset {}", earlier.seconds, earlier.offset);
+    println!("{} with offset {}", later.seconds, later.offset);
+}

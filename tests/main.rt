@@ -1,0 +1,39 @@
+use timezones::{Error, LocalTime, Transition, offset_at, to_local};
+
+fn main() {
+    let changes = [Transition { at: 0, offset: 20700 }];
+    assert_eq!(to_local(-1, 19800, &changes), Ok(LocalTime { seconds: 19799, offset: 19800 }));
+    assert_eq!(to_local(0, 19800, &changes), Ok(LocalTime { seconds: 20700, offset: 20700 }));
+
+    // A backward change repeats a wall-clock second. Keep both offsets.
+    let west = [
+        Transition { at: -5400, offset: -3600 },
+        Transition { at: 7200, offset: -5400 },
+    ];
+    assert_eq!(offset_at(-5401, -5400, &west), Ok(-5400));
+    assert_eq!(offset_at(-5400, -5400, &west), Ok(-3600));
+    assert_eq!(offset_at(7199, -5400, &west), Ok(-3600));
+    assert_eq!(to_local(5400, -5400, &west), Ok(LocalTime { seconds: 1800, offset: -3600 }));
+    assert_eq!(to_local(7200, -5400, &west), Ok(LocalTime { seconds: 1800, offset: -5400 }));
+    assert_eq!(offset_at(7201, -5400, &west), Ok(-5400));
+
+    // A single second matters at both ends of the Unix-second domain.
+    let extremes = [
+        Transition { at: i64::MIN, offset: 1 },
+        Transition { at: i64::MAX, offset: -1 },
+    ];
+    assert_eq!(to_local(i64::MIN, -1, &extremes).unwrap().seconds, i64::MIN + 1);
+    assert_eq!(to_local(i64::MAX - 1, 0, &extremes).unwrap().seconds, i64::MAX);
+    assert_eq!(to_local(i64::MAX, 1, &extremes).unwrap().seconds, i64::MAX - 1);
+    assert_eq!(to_local(i64::MIN + 1, -1, &[]).unwrap().seconds, i64::MIN);
+    assert_eq!(to_local(i64::MIN, -1, &[]), Err(Error::Overflow));
+    assert_eq!(to_local(i64::MAX, 1, &[]), Err(Error::Overflow));
+    assert_eq!(offset_at(i64::MAX, i32::MAX, &[]), Ok(i32::MAX));
+
+    // Even an unused suffix is validated, before arithmetic.
+    let duplicate = [changes[0], changes[0]];
+    let reversed = [west[1], west[0]];
+    assert_eq!(offset_at(-1, 0, &duplicate), Err(Error::Unordered));
+    assert_eq!(to_local(-6000, 0, &reversed), Err(Error::Unordered));
+    assert_eq!(to_local(i64::MAX, 1, &duplicate), Err(Error::Unordered));
+}

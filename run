@@ -1,0 +1,57 @@
+#!/bin/sh
+set -eu
+. "$(dirname "$0")/toolchain.sh"
+cd "$(dirname "$0")"
+
+compile() {
+    test -f "$1" || { echo "missing file $1" >&2; exit 2; }
+    echo "Compiling $1" >&2
+    COPYFILE_DISABLE=1 tar -cf - src "$1" |
+        with_rattle sh -ec '
+            tar --no-same-owner --warning=no-unknown-keyword -xf -
+            main=$1
+            set -- build --unproved --crate-name app --output "$PWD/app" \
+                --library-crates core,os,access,heap,global,alloc,std
+            for dep in core os access heap global alloc std; do
+                set -- "$@" "$dep=$RATTLE_HOME/lib/std/$dep/$dep.rti"
+            done
+            rattle "$@" "timezones=$PWD/src/lib.rt,core,os,std" \
+                "app=$PWD/$main,core,os,std,timezones" >&2
+            exec timeout -k 3s 120s "$PWD/app"
+        ' sh "$1"
+}
+
+case "${1-example}" in
+    example) compile examples/quickstart.rt ;;
+    test) compile tests/main.rt ;;
+    prove)
+        if [ -n "${RATTLE_SOURCE-}" ]; then
+            prove_from_source //:timezones
+            exit
+        fi
+        COPYFILE_DISABLE=1 tar -cf - MODULE.bazel BUILD.bazel src specs proofs |
+            with_rattle sh -ec '
+                work=$(mktemp -d)
+                cd "$work"
+                tar --no-same-owner --warning=no-unknown-keyword -xf -
+                cp "$RATTLE_HOME/cache/MODULE.bazel.lock" .
+                # The lemma library loads a test rule from a package that the
+                # image omits. Give a copy of the toolchain an empty one.
+                mkdir -p "$work/toolchain"
+                for entry in "$RATTLE_HOME"/*; do
+                    test "${entry##*/}" = rattle || ln -s "$entry" "$work/toolchain/"
+                done
+                cp -r "$RATTLE_HOME/rattle" "$work/toolchain/rattle"
+                chmod -R u+w "$work/toolchain/rattle"
+                mkdir -p "$work/toolchain/rattle/tests"
+                : > "$work/toolchain/rattle/tests/BUILD.bazel"
+                printf "def theorem_test(**kwargs):\n    pass\n" > "$work/toolchain/rattle/tests/defs.bzl"
+                echo toolchain > .bazelignore
+                exec bazel --batch build --override_module=rattle="$work/toolchain/rattle" \
+                    //:timezones
+            '
+        ;;
+    check) ./run test; for file in examples/*.rt; do ./run "$file"; done; exec ./run prove ;;
+    *.rt) compile "$1" ;;
+    *) echo "usage: ./run [example|test|prove|check|examples/file.rt]" >&2; exit 2 ;;
+esac

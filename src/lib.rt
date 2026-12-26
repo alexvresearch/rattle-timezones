@@ -1,0 +1,56 @@
+//! Local time from UTC seconds and a supplied table of offset changes.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+ghost { from RattleGenerated.Prelude use None };
+ghost { from std.Path use ◌≡◌ };
+
+/// An offset in seconds east of UTC, starting at this UTC Unix second.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Transition {
+    pub at: i64,
+    pub offset: i32,
+}
+
+/// Wall-clock seconds since the local epoch, with the offset that produced them.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct LocalTime {
+    pub seconds: i64,
+    pub offset: i32,
+}
+
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Error {
+    /// Two consecutive starts are equal or out of order.
+    Unordered,
+    /// The local seconds would be outside the signed 64-bit range.
+    Overflow,
+}
+
+/// The last offset in effect at `utc`, or `initial` before the first change.
+/// The entire slice must be in strictly increasing order of UTC start.
+pub fn offset_at(utc: i64, initial: i32, transitions: &[Transition]) -> Result<i32, Error>
+    ensures { result ≡ specs.lookup utc None initial transitions.now }
+{
+    let mut offset = initial;
+    let mut previous = None;
+    for change in transitions {
+        if let Some(last) = previous {
+            if change.at <= last { return Err(Error::Unordered); }
+        }
+        previous = Some(change.at);
+        if change.at <= utc { offset = change.offset; }
+    }
+    Ok(offset)
+}
+
+/// Convert UTC Unix seconds to wall-clock seconds and retain the selected offset.
+/// Invalid table order takes precedence over overflow.
+pub fn to_local(utc: i64, initial: i32, transitions: &[Transition]) -> Result<LocalTime, Error>
+    ensures { result ≡ specs.local utc (specs.lookup utc None initial transitions.now) }
+{
+    let offset = offset_at(utc, initial, transitions)?;
+    let Some(seconds) = utc.checked_add(offset as i64) else { return Err(Error::Overflow); };
+    Ok(LocalTime { seconds, offset })
+}

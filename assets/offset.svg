@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 104 80">
+  <title>Two clock readings</title>
+  <g fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="33" cy="33" r="26" stroke="#4f78d1"/>
+    <path d="M33 17v16l-12 6" stroke="#4f78d1"/>
+    <circle cx="71" cy="47" r="26" stroke="#0d9488"/>
+    <path d="M71 31v16l13-6" stroke="#e6a234"/>
+  </g>
+</svg>
