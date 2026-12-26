@@ -1,5 +1,15 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.timezones.crate.needs {𝓁} as goal
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from RattleIntegers.Integer use pos
+from native.List use get_elem?-eq-get_or
 
 pub ruleset default_tactic = (auto)
+
+pub read_offset-returns : goal.read_offset-returns-goal
+read_offset-returns known =
+    let at = known.element-offsets.is in
+    let same = get_elem?-eq-get_or known.args.offsets.now (pos 0) (at_bound known.args.offsets.now known.args.index at) in
+    grind only (same, at)

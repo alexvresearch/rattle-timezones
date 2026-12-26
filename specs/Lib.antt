@@ -1,9 +1,9 @@
-from native.Bool use eqb
-from native.List use length
+from native.Bool use eqb, ltb
+from native.List use get_or, length
 from Rattle.core.specs.Numbers.Int use greatest, least
-from Rattle.timezones.types use Error, LocalTime, Transition
+from Rattle.timezones.types use Error, LocalTime, Transition, TypeChange, Zone, ZoneError
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
-from RattleIntegers.Integer use leb_ℤ, ltb_ℤ, ℤ, ◌+ℤ◌, ◌-ℤ◌
+from RattleIntegers.Integer use pos, leb_ℤ, ltb_ℤ, ℤ, ◌+ℤ◌, ◌-ℤ◌
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 
@@ -60,3 +60,39 @@ resolve seconds initial previous offset (change ∷ rest) instants =
   cond (unordered previous change.at) (Err Error.Unordered)
     (resolve seconds initial (Some change.at) change.offset rest
       (consider seconds offset previous (Some change.at) instants))
+
+abbrev pub valid_offsets : List ℤ → Bool
+valid_offsets [] = true
+valid_offsets (offset ∷ rest) = ltb_ℤ (least 32) offset && valid_offsets rest
+
+-- Resolve each index against the type table, preserving the UTC instant.
+-- The start of the final interval is the exclusive end of explicit coverage.
+abbrev pub build : List ℤ → Option ℤ → List TypeChange → List Transition → Result Zone ZoneError
+build offsets previous [] transitions =
+  Ok (record { initial = get_or offsets 0 (pos 0); transitions = transitions; end = previous })
+build offsets previous (change ∷ rest) transitions =
+  let next : Transition = record { at = change.at; offset = get_or offsets change.index (pos 0) } in
+  cond (unordered previous change.at) (Err ZoneError.Unordered)
+    (cond (ltb change.index (length offsets))
+      (build offsets (Some change.at) rest (transitions ++ (next ∷ [])))
+      (Err ZoneError.TypeIndex))
+
+abbrev pub table : List ℤ → List TypeChange → Result Zone ZoneError
+table offsets changes =
+  cond (eqb (length offsets) 0 || ltb 256 (length offsets)) (Err ZoneError.TypeCount)
+    (cond (valid_offsets offsets) (build offsets None changes []) (Err ZoneError.InvalidOffset))
+
+abbrev pub zone_result : {A : Type 0} → Result A Error → Result A ZoneError
+zone_result (Ok value) = Ok value
+zone_result (Err Error.Overflow) = Err ZoneError.Overflow
+zone_result (Err Error.Unordered) = Err ZoneError.Unordered
+
+abbrev pub zone_offset : Zone → ℤ → Result ℤ ZoneError
+zone_offset zone utc =
+  cond (ends zone.end utc)
+    (zone_result (lookup utc None zone.initial zone.transitions))
+    (Err ZoneError.OutsideRange)
+
+abbrev pub zone_local : ℤ → Result ℤ ZoneError → Result LocalTime ZoneError
+zone_local _ (Err error) = Err error
+zone_local utc (Ok offset) = zone_result (local utc (Ok offset))

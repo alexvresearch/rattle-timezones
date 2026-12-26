@@ -1,0 +1,15 @@
+// The runner supplies load_zone() from the host's America/New_York file.
+fn main() {
+    let zone = load_zone().unwrap();
+    // Two readings of 01:00 on 3 November 2024, an hour apart in UTC.
+    let first = zone.to_local(1730610000).unwrap();
+    let second = zone.to_local(1730613600).unwrap();
+    assert_eq!(first.seconds, second.seconds);
+    assert_eq!(first.offset, -14400);
+    assert_eq!(second.offset, -18000);
+    println!("{} with offset {}", first.seconds, first.offset);
+    println!("{} with offset {}", second.seconds, second.offset);
+
+    let end = zone.end_exclusive().unwrap();
+    assert_eq!(zone.offset_at(end), Err(ZoneError::OutsideRange));
+}

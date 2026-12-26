@@ -3,6 +3,9 @@
 #![targets("x86_64-linux")]
 #![never_panics]
 
+ghost { from Prim.Native.Nat use ◌<◌ };
+ghost { from native.List use get_or, length };
+ghost { from RattleIntegers.Integer use pos };
 ghost { from RattleGenerated.Prelude use None };
 ghost { from std.List use [] };
 ghost { from std.Path use ◌≡◌ };
@@ -94,4 +97,104 @@ pub fn resolve_local(local: i64, initial: i32, transitions: &[Transition]) -> Re
         let Some(_) = local.checked_sub(outer as i64) else { return Err(Error::Overflow); };
     }
     Ok(instants)
+}
+
+/// One explicit TZif transition and its zero-based local time type.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct TypeChange {
+    pub at: i64,
+    pub index: u8,
+}
+
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum ZoneError {
+    /// The table must contain between 1 and 256 local time types.
+    TypeCount,
+    /// A transition references a missing local time type.
+    TypeIndex,
+    /// TZif reserves the most negative signed 32-bit offset.
+    InvalidOffset,
+    /// Two transitions have equal or decreasing UTC seconds.
+    Unordered,
+    /// The requested second needs a footer rule.
+    OutsideRange,
+    /// The local second is outside the signed 64-bit range.
+    Overflow,
+}
+
+/// A decoded explicit transition table. The last transition ends coverage.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct Zone {
+    initial: i32,
+    transitions: Vec<Transition>,
+    end: Option<i64>,
+}
+
+fn valid_offsets(offsets: &[i32]) -> bool
+    ensures { result ≡ specs.valid_offsets offsets.now }
+{
+    for offset in offsets {
+        if *offset == i32::MIN { return false; }
+    }
+    true
+}
+
+fn read_offset(offsets: &[i32], index: usize) -> i32
+    requires inside { index < length offsets.now }
+    ensures { result ≡ get_or offsets.now index (pos 0) }
+{
+    offsets[index]
+}
+
+/// Join TZif type offsets to ordered 64-bit changes. Use an empty change list
+/// only for a fixed zone whose type zero applies everywhere.
+pub fn transition_table(offsets: &[i32], changes: &[TypeChange]) -> Result<Zone, ZoneError>
+    ensures { result ≡ specs.table offsets.now changes.now }
+{
+    if offsets.is_empty() || offsets.len() > 256 { return Err(ZoneError::TypeCount); }
+    if !valid_offsets(offsets) { return Err(ZoneError::InvalidOffset); }
+    let initial = read_offset(offsets, 0);
+    let mut transitions = Vec::new();
+    let mut previous = None;
+    for change in changes {
+        if let Some(last) = previous {
+            if change.at <= last { return Err(ZoneError::Unordered); }
+        }
+        let index = change.index as usize;
+        if index >= offsets.len() { return Err(ZoneError::TypeIndex); }
+        let offset = read_offset(offsets, index);
+        transitions.push(Transition { at: change.at, offset });
+        previous = Some(change.at);
+    }
+    Ok(Zone { initial, transitions, end: previous })
+}
+
+impl Zone {
+    /// First UTC second requiring a footer rule, or None for a fixed zone.
+    pub fn end_exclusive(&self) -> Option<i64>
+        ensures { result ≡ self.now.end }
+    { self.end }
+
+    /// Return the signed offset while the explicit transition data covers this second.
+    pub fn offset_at(&self, utc: i64) -> Result<i32, ZoneError>
+        ensures { result ≡ specs.zone_offset self.now utc }
+    {
+        if let Some(end) = self.end {
+            if utc >= end { return Err(ZoneError::OutsideRange); }
+        }
+        match offset_at(utc, self.initial, &self.transitions) {
+            Ok(offset) => Ok(offset),
+            Err(Error::Overflow) => Err(ZoneError::Overflow),
+            Err(Error::Unordered) => Err(ZoneError::Unordered),
+        }
+    }
+
+    /// Convert within the explicit coverage only. A fixed zone has no upper bound.
+    pub fn to_local(&self, utc: i64) -> Result<LocalTime, ZoneError>
+        ensures { result ≡ specs.zone_local utc (specs.zone_offset self.now utc) }
+    {
+        let offset = self.offset_at(utc)?;
+        let Some(seconds) = utc.checked_add(offset as i64) else { return Err(ZoneError::Overflow); };
+        Ok(LocalTime { seconds, offset })
+    }
 }

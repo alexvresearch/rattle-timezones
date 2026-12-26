@@ -4,6 +4,7 @@
 <p align="center">
   <a href="#try-it">Quick start</a> ·
   <a href="examples/README.md">Examples</a> ·
+  <a href="#read-a-named-zone">Named zones</a> ·
   <a href="#resolve-a-local-time">Local to UTC</a> ·
   <a href="#convert-a-timestamp-column">DataFrame</a> ·
   <a href="#reading-the-table">Offsets</a> ·
@@ -12,8 +13,8 @@
 </p>
 
 Convert UTC Unix seconds to wall-clock seconds or find every UTC instant that
-matches a local reading. The caller supplies the offset changes and their date
-range. The library doesn't read zone files, fetch data or guess future changes.
+matches a local reading. Supply an offset table or extract the explicit changes
+from a local zoneinfo file. The library ships no zone data and fetches none.
 
 ## Try it
 
@@ -37,6 +38,42 @@ fn main() {
 9000 with offset 3600
 9000 with offset 1800
 ```
+
+## Read a named zone
+
+On `main`, run `./examples/tzif/run.sh` with Python 3 and Docker. The
+[example](examples/tzif/main.rt) reads New York’s time changes from the host
+and finds two instants an hour apart that both read 01:00 on 3 November 2024.
+
+```text
+1730595600 with offset -14400
+1730595600 with offset -18000
+```
+
+The [host tool](tools/tzif.py) reads TZif v2 or v3 and writes a Rattle
+`load_zone()` function. To use a different zone, run
+`python3 tools/tzif.py /usr/share/zoneinfo/Europe/Paris` and include its output
+in your program. Regenerate it when the host data changes. See the
+[format limits and tests](examples/README.md#named-zones).
+
+`transition_table(offsets, changes)` checks 1 to 256 signed offsets and a
+strictly increasing slice of `TypeChange { at, index }` records. Each index
+selects a zero-based type. `ZoneError` distinguishes `TypeCount`, `InvalidOffset`
+(the reserved `i32::MIN`), `Unordered` and `TypeIndex`. The resulting `Zone`
+provides two UTC lookups, `zone.offset_at(utc)` and `zone.to_local(utc)`.
+
+- Type zero covers seconds before the first change. Each later type applies
+  from its change until the next one.
+- `zone.end_exclusive()` returns the last transition time as `Some(last)`.
+  From that instant onward both lookups return `ZoneError::OutsideRange`
+  because they do not evaluate footer rules. An empty change list describes
+  a fixed zone with no end (`None`), so pass it only when type zero applies
+  everywhere.
+- `to_local` returns `ZoneError::Overflow` if adding the offset exceeds `i64`.
+  `offset_at` can still return the offset at that instant.
+
+AnTT covers the Rattle constructor and lookups. The host byte decoder has
+separate Python tests.
 
 ## Resolve a local time
 
@@ -100,10 +137,10 @@ local_path_override(module_name = "rattle_timezones", path = "../rattle-timezone
 
 ## Reading the table
 
-All three functions take seconds as an `i64`, an initial offset as an `i32` and
-a borrowed slice of `Transition` values. Pass a local reading to `resolve_local`
-and a UTC instant to `offset_at` and `to_local`. Offsets count signed seconds
-east of UTC.
+For a caller-supplied table, pass seconds as an `i64`, an initial offset as
+an `i32` and a borrowed slice of `Transition` values. Pass a local reading to
+`resolve_local` and a UTC instant to `offset_at` and `to_local`. Offsets
+count signed seconds east of UTC.
 
 - A change's `offset` applies from its `at` second up to the next change.
   The last offset continues indefinitely. An empty table uses `initial` everywhere.
@@ -125,4 +162,4 @@ to a bootstrapped Rattle checkout.
 
 ## Next steps
 
-Load transition tables for named zones.
+Evaluate TZif footer rules beyond the explicit transition table.

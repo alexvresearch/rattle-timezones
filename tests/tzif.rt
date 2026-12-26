@@ -1,0 +1,42 @@
+use timezones::{LocalTime, TypeChange, ZoneError, transition_table};
+
+fn main() {
+    let records = [
+        TypeChange { at: -3600, index: 1 },
+        TypeChange { at: 2208988800, index: 0 },
+    ];
+    let zone = transition_table(&[-18000, -14400], &records).unwrap();
+    assert_eq!(zone.end_exclusive(), Some(2208988800));
+    assert_eq!(zone.offset_at(i64::MIN), Ok(-18000));
+    assert_eq!(zone.offset_at(-3600), Ok(-14400));
+    assert_eq!(zone.offset_at(2208988800), Err(ZoneError::OutsideRange));
+    assert_eq!(zone.to_local(-3601), Ok(LocalTime { seconds: -21601, offset: -18000 }));
+    assert_eq!(zone.to_local(-3600), Ok(LocalTime { seconds: -18000, offset: -14400 }));
+    assert_eq!(zone.to_local(2208988800), Err(ZoneError::OutsideRange));
+    assert_eq!(zone.to_local(2208988799).unwrap().offset, -14400);
+    assert_eq!(zone.to_local(i64::MAX), Err(ZoneError::OutsideRange));
+    assert_eq!(zone.to_local(i64::MIN), Err(ZoneError::Overflow));
+
+    let fixed = transition_table(&[20700], &[]).unwrap();
+    assert_eq!(fixed.end_exclusive(), None);
+    assert_eq!(fixed.offset_at(i64::MAX), Ok(20700));
+    assert_eq!(fixed.to_local(0), Ok(LocalTime { seconds: 20700, offset: 20700 }));
+    assert_eq!(fixed.to_local(i64::MAX), Err(ZoneError::Overflow));
+    assert_eq!(transition_table(&[], &[]), Err(ZoneError::TypeCount));
+    assert_eq!(transition_table(&[0, i32::MIN], &[]), Err(ZoneError::InvalidOffset));
+    assert_eq!(transition_table(&[0], &records), Err(ZoneError::TypeIndex));
+    assert_eq!(transition_table(&[0, 1], &[records[0], records[0]]), Err(ZoneError::Unordered));
+    assert_eq!(transition_table(&[0, 1], &[records[1], records[0]]), Err(ZoneError::Unordered));
+
+    let mut offsets = Vec::new();
+    for i in 0..256 { offsets.push(i); }
+    let high = [
+        TypeChange { at: i64::MIN, index: 255 },
+        TypeChange { at: i64::MAX, index: 1 },
+    ];
+    let wide = transition_table(&offsets, &high).unwrap();
+    assert_eq!(wide.to_local(i64::MIN).unwrap().offset, 255);
+    assert_eq!(wide.to_local(i64::MAX), Err(ZoneError::OutsideRange));
+    offsets.push(0);
+    assert_eq!(transition_table(&offsets, &high), Err(ZoneError::TypeCount));
+}

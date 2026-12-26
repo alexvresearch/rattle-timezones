@@ -1,12 +1,16 @@
 # Reading local clocks across a transition
 
-Use Unix seconds for UTC instants and signed seconds east of UTC for offsets. Supply the initial offset and all transitions in the period you need, ordered by increasing UTC time. The library uses the last offset until another transition is supplied.
+Use Unix seconds for UTC instants and signed seconds east of UTC for offsets.
+For a caller-supplied table, give the initial offset and all changes in UTC
+order. Its last offset continues indefinitely. A named zone has an explicit
+coverage limit when it contains transitions.
 
-Run the first two examples from the repository root with `./run`. The third needs a local `rattle-dataframe` checkout passed to [dataframe/run.sh](dataframe/run.sh).
+Run these examples from the repository root. The named zone example uses Python 3 and a host zoneinfo file. The last example needs a local `rattle-dataframe` checkout passed to [dataframe/run.sh](dataframe/run.sh).
 
 ```sh
 ./run example
 ./run examples/resolve.rt
+./examples/tzif/run.sh
 ./examples/dataframe/run.sh ../rattle-dataframe
 ```
 
@@ -21,6 +25,31 @@ Run the first two examples from the repository root with `./run`. The third need
 ## Choosing among candidates
 
 `resolve_local` returns all representable UTC matches, earliest first. For multiple matches, apply an explicit caller rule such as comparing a stored offset, choosing earliest or latest intentionally, or asking the user. For `[]`, reject the skipped reading or adjust it explicitly. Invalid table order fails first, and when every match falls outside `i64` the call reports overflow.
+
+## Named zones
+
+[tzif/run.sh](tzif/run.sh) passes `/usr/share/zoneinfo/America/New_York` to
+[the extractor](../tools/tzif.py) and compiles the generated `load_zone()`
+together with [tzif/main.rt](tzif/main.rt). Provide a different path to the
+same zone as the first argument if necessary. The file must cover November
+2024 in its explicit transitions.
+
+The extractor follows [RFC 9636, Section 3](https://www.rfc-editor.org/rfc/rfc9636.html#section-3).
+It checks both header sizes and counts, skips the old 32-bit block, and
+decodes the 64-bit transition times, type indices and signed offsets. It
+checks the type records, designations, indicator arrays and footer framing.
+The older block’s contents and the footer rule syntax are outside this check.
+A file with no transitions and an empty footer uses type zero everywhere.
+
+- `Truncated` indicates an incomplete header, block or footer.
+- `Malformed` covers invalid counts, references, order, flags or framing.
+- `Unsupported` covers versions outside v2 and v3, leap seconds, unspecified
+  `-00` types, and files whose only rules are in the footer. The extractor
+  accepts at most 1 MiB per file, 256 types and 4,096 transitions per block.
+
+Run `./run test` for the Rattle tests and
+`python3 -B -m unittest discover -s tests -p test_tzif.py` for the parser.
+The parser fixtures are synthetic and include a cut at every byte boundary.
 
 ## Timestamp columns
 
