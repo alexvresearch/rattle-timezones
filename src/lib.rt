@@ -1,9 +1,10 @@
-//! Local time from UTC seconds and a supplied table of offset changes.
+//! Convert between UTC and wall-clock seconds using a supplied table of offset changes.
 
 #![targets("x86_64-linux")]
 #![never_panics]
 
 ghost { from RattleGenerated.Prelude use None };
+ghost { from std.List use [] };
 ghost { from std.Path use ◌≡◌ };
 
 /// An offset in seconds east of UTC, starting at this UTC Unix second.
@@ -24,7 +25,7 @@ pub struct LocalTime {
 pub enum Error {
     /// Two consecutive starts are equal or out of order.
     Unordered,
-    /// The local seconds would be outside the signed 64-bit range.
+    /// Every matching timestamp falls outside the signed 64-bit range.
     Overflow,
 }
 
@@ -53,4 +54,44 @@ pub fn to_local(utc: i64, initial: i32, transitions: &[Transition]) -> Result<Lo
     let offset = offset_at(utc, initial, transitions)?;
     let Some(seconds) = utc.checked_add(offset as i64) else { return Err(Error::Overflow); };
     Ok(LocalTime { seconds, offset })
+}
+
+fn consider(local: i64, offset: i32, start: Option<i64>, end: Option<i64>, instants: &mut Vec<i64>)
+    ensures { instants.new ≡ specs.consider local offset start end instants.old }
+{
+    let Some(utc) = local.checked_sub(offset as i64) else { return; };
+    if let Some(low) = start {
+        if utc < low { return; }
+    }
+    if let Some(high) = end {
+        if utc >= high { return; }
+    }
+    instants.push(utc);
+}
+
+/// Return every representable UTC instant for a wall-clock second, earliest first.
+/// A gap yields an empty vector. If all solutions fall outside i64, return
+/// Error::Overflow. Invalid table order takes precedence over overflow.
+pub fn resolve_local(local: i64, initial: i32, transitions: &[Transition]) -> Result<Vec<i64>, Error>
+    ensures { result ≡ specs.resolve local initial None initial transitions.now [] }
+{
+    let mut instants = Vec::new();
+    let mut previous = None;
+    let mut offset = initial;
+    for change in transitions {
+        if let Some(last) = previous {
+            if change.at <= last { return Err(Error::Unordered); }
+        }
+        consider(local, offset, previous, Some(change.at), &mut instants);
+        previous = Some(change.at);
+        offset = change.offset;
+    }
+    consider(local, offset, previous, None, &mut instants);
+    if instants.is_empty() {
+        // Only the unbounded intervals can contain an out-of-range instant.
+        // An i32 offset can cross only the i64 limit on the local value's side.
+        let outer = if local < 0 { initial } else { offset };
+        let Some(_) = local.checked_sub(outer as i64) else { return Err(Error::Overflow); };
+    }
+    Ok(instants)
 }

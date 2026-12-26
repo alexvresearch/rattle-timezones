@@ -1,11 +1,18 @@
 from RattleGenerated.Prelude use ThisTarget, None
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.timezones.crate.given {𝓁} as goal
-from Rattle.timezones.specs use lookup
+from Rattle.timezones.specs use lookup, resolve
+from std.List use []
 from std.Path use ◌≡◌
 
 abbrev pub offset_at : goal.offset_at-given {0}
 offset_at = record {
   loop-change = λ now. lookup now.utc now.previous now.offset now.change-iterator
                      ≡ lookup now.utc None now.initial now.transitions.now;
+}
+
+abbrev pub resolve_local : goal.resolve_local-given {0}
+resolve_local = record {
+  loop-change = λ now. resolve now.local now.initial now.previous now.offset now.change-iterator now.instants
+                     ≡ resolve now.local now.initial None now.initial now.transitions.now [];
 }

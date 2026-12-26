@@ -1,9 +1,39 @@
-use timezones::{Error, LocalTime, Transition, offset_at, to_local};
+use timezones::{Error, LocalTime, Transition, offset_at, resolve_local, to_local};
+
+// Exhaust all small offsets, including repeated values. The forward search
+// covers every possible inverse because the offsets have magnitude at most 3.
+fn compare_forward() {
+    for initial in -3..4 {
+        for middle in -3..4 {
+            for last in -3..4 {
+                let changes = [
+                    Transition { at: -2, offset: middle },
+                    Transition { at: 1, offset: last },
+                ];
+                for local in -6..7 {
+                    let mut expected = Vec::new();
+                    for utc in -9..10 {
+                        if to_local(utc, initial, &changes).unwrap().seconds == local {
+                            expected.push(utc);
+                        }
+                    }
+                    assert_eq!(resolve_local(local, initial, &changes), Ok(expected));
+                }
+            }
+        }
+    }
+}
 
 fn main() {
     let changes = [Transition { at: 0, offset: 20700 }];
     assert_eq!(to_local(-1, 19800, &changes), Ok(LocalTime { seconds: 19799, offset: 19800 }));
     assert_eq!(to_local(0, 19800, &changes), Ok(LocalTime { seconds: 20700, offset: 20700 }));
+
+    // The first skipped second and the first second after a 15-minute gap.
+    assert_eq!(resolve_local(19799, 19800, &changes), Ok(vec![-1]));
+    assert_eq!(resolve_local(19800, 19800, &changes), Ok(vec![]));
+    assert_eq!(resolve_local(20699, 19800, &changes), Ok(vec![]));
+    assert_eq!(resolve_local(20700, 19800, &changes), Ok(vec![0]));
 
     // A backward change repeats a wall-clock second. Keep both offsets.
     let west = [
@@ -16,6 +46,18 @@ fn main() {
     assert_eq!(to_local(5400, -5400, &west), Ok(LocalTime { seconds: 1800, offset: -3600 }));
     assert_eq!(to_local(7200, -5400, &west), Ok(LocalTime { seconds: 1800, offset: -5400 }));
     assert_eq!(offset_at(7201, -5400, &west), Ok(-5400));
+
+    assert_eq!(resolve_local(1799, -5400, &west), Ok(vec![5399]));
+    assert_eq!(resolve_local(1800, -5400, &west), Ok(vec![5400, 7200]));
+    assert_eq!(resolve_local(3599, -5400, &west), Ok(vec![7199, 8999]));
+    assert_eq!(resolve_local(3600, -5400, &west), Ok(vec![9000]));
+
+    // Two close backward changes can produce three distinct UTC instants.
+    let folds = [
+        Transition { at: 5401, offset: 1800 },
+        Transition { at: 7201, offset: 0 },
+    ];
+    assert_eq!(resolve_local(9000, 3600, &folds), Ok(vec![5400, 7200, 9000]));
 
     // A single second matters at both ends of the Unix-second domain.
     let extremes = [
@@ -30,10 +72,25 @@ fn main() {
     assert_eq!(to_local(i64::MAX, 1, &[]), Err(Error::Overflow));
     assert_eq!(offset_at(i64::MAX, i32::MAX, &[]), Ok(i32::MAX));
 
-    // Even an unused suffix is validated, before arithmetic.
+    assert_eq!(resolve_local(i64::MIN, 0, &[]), Ok(vec![i64::MIN]));
+    assert_eq!(resolve_local(i64::MAX, 0, &[]), Ok(vec![i64::MAX]));
+    assert_eq!(resolve_local(0, i32::MIN, &[]), Ok(vec![2147483648]));
+    assert_eq!(resolve_local(i64::MIN, i32::MAX, &[]), Err(Error::Overflow));
+    assert_eq!(resolve_local(i64::MAX, i32::MIN, &[]), Err(Error::Overflow));
+
+    // Overflow on another interval cannot mask a valid answer or a gap.
+    assert_eq!(resolve_local(i64::MIN + 1, 2, &extremes), Ok(vec![i64::MIN]));
+    assert_eq!(resolve_local(i64::MAX, 0, &extremes), Ok(vec![i64::MAX - 1]));
+    assert_eq!(resolve_local(i64::MIN, 0, &extremes), Ok(vec![]));
+    assert_eq!(resolve_local(i64::MAX - 1, 0, &extremes), Ok(vec![i64::MAX - 2, i64::MAX]));
+
+    // Invalid table order wins over an earlier match or an overflow.
     let duplicate = [changes[0], changes[0]];
     let reversed = [west[1], west[0]];
     assert_eq!(offset_at(-1, 0, &duplicate), Err(Error::Unordered));
     assert_eq!(to_local(-6000, 0, &reversed), Err(Error::Unordered));
     assert_eq!(to_local(i64::MAX, 1, &duplicate), Err(Error::Unordered));
+    assert_eq!(resolve_local(-1, 0, &duplicate), Err(Error::Unordered));
+    assert_eq!(resolve_local(i64::MIN, 1, &reversed), Err(Error::Unordered));
+    compare_forward();
 }
