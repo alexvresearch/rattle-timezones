@@ -1,0 +1,34 @@
+//! Turn a DataFrame column of UTC timestamps into the time on clocks in Sydney.
+use dataframe::{Column, RecordBatch, TimeUnit, TimeZone};
+use timezones::{DateTime, Zone};
+
+fn local_times(zone: &Zone, utc: &[Option<i64>]) -> Vec<Option<i64>> {
+    let mut output = Vec::with_capacity(utc.len());
+    for cell in utc {
+        output.push(match cell { Some(second) => zone.to_local(*second), None => None });
+    }
+    output
+}
+
+fn main() {
+    let orders = RecordBatch::new(vec![
+        ("at".to_string(), Column::Timestamp(TimeUnit::Second, TimeZone::Utc, vec![
+            Some(1775314799), Some(1775318400), None, Some(1791043200),
+        ])),
+        ("cents".to_string(), Column::Int64(vec![Some(500), Some(250), Some(100), Some(900)])),
+    ]).unwrap();
+
+    let sydney = Zone::named("Australia/Sydney").unwrap();
+    let (_, _, utc) = orders.timestamp("at").unwrap();
+    let shown = RecordBatch::new(vec![
+        ("local".to_string(), Column::Timestamp(TimeUnit::Second, TimeZone::Naive, local_times(&sydney, utc))),
+        ("cents".to_string(), Column::Int64(orders.int64("cents").unwrap().to_vec())),
+    ]).unwrap();
+
+    let (_, _, local) = shown.timestamp("local").unwrap();
+    let cents = shown.int64("cents").unwrap();
+    for row in 0..shown.len() {
+        let text = match local[row] { Some(second) => DateTime::at(second).to_text(), None => String::from("no time") };
+        println!("{}  {}", text, cents[row].unwrap_or(0));
+    }
+}

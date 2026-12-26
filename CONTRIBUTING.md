@@ -1,0 +1,52 @@
+# Contributing to Rattle Time Zones
+
+## Run the checks
+
+Use Docker with Linux x86-64 and AVX2. On Apple silicon it runs under
+translation. The [runner](run) pins the Rattle image and streams the source
+into it. To use your own build of the compiler instead, set
+[`RATTLE_SOURCE`](docs/install.md#use-a-compiler-that-you-built).
+
+| Command | What it checks |
+| --- | --- |
+| `./run test` | Known answers and errors |
+| `./run prove` | The proofs of the whole library |
+| `./run check` | Tests, examples and proofs |
+| `python3 tools/against_python.py` | Every built-in zone against Python's `zoneinfo`. It needs the same release in `/usr/share/zoneinfo` |
+| `./run benches/speed.rt` | [Times of six tasks](benches/README.md) |
+
+Tests, examples and benchmarks are built without proofs, and the compiler
+prints a note about it. Check the exit status of `./run prove` for the library.
+
+## Change or add something
+
+1. Write what it returns in [specs](specs) first. Every function has a contract, without exceptions.
+2. Add a known answer or an error to the [tests](tests/main.rt).
+3. Update the [API reference](API.md) and the [changelog](CHANGELOG.md).
+
+The code is plain Rattle. No file uses the Rust dialect. Don't edit
+[data.rt](src/data.rt), which [embed.py](tools/embed.py) writes.
+
+## Proof coverage
+
+Every function has a proved contract, public or not. The proofs also rule out
+bad indices, integer overflow, endless loops and panics.
+
+| Part | What is proved |
+| --- | --- |
+| [Zones](specs/Zones.antt) | `instants` returns every UTC second at which the clock shows a reading, no other second, and each one once in order. The binary search finds the change in effect |
+| [Calendar](specs/Calendar.antt) | `DateTime::at` gives a valid date and time for every `i64`, whose seconds are that number again |
+| [Rules](specs/Rules.antt) | Which side of its two dates a second is on, in every year |
+| [Files](specs/Files.antt) | The bytes of a TZif file to a zone, with each error |
+| [Texts](specs/Texts.antt) | The text of a time with an offset shows the reading at that second |
+| [Names](specs/Names.antt) | A name to the zone that its file describes |
+
+### What is not proved
+
+- That the database is right about a place. It is IANA's.
+- That the built-in tables match IANA's files. A contract can't name a table
+  in the library, so the one of `Zone::named` only says that it looked the name
+  up in some table. [against_python.py](tools/against_python.py) compares every zone.
+- That a specification describes the calendar, a rule or the file format as
+  their standards do. The same comparison tests that.
+- Speed and memory. The proofs rely on the toolchain and its standard library.

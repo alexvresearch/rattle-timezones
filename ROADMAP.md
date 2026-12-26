@@ -1,0 +1,30 @@
+# Roadmap
+
+The [IANA database](https://www.iana.org/time-zones) and
+[chrono-tz](https://docs.rs/chrono-tz) are the reference for what a time zone
+library covers.
+
+## Available today
+
+| Area | Supported | Limits |
+| --- | --- | --- |
+| Zones | All 597 names of release 2026f, TZif files, POSIX rules | Files with leap seconds are refused |
+| UTC to local | Offset, abbreviation, daylight saving time, next change | Whole seconds |
+| Local to UTC | Every match, or the first or last one | |
+| Dates | Any 64-bit second, weekday, day of the year | Gregorian calendar for all years |
+| Text | ISO 8601 and RFC 3339 with whole seconds | No other patterns |
+
+## Next
+
+1. A zone for timestamp columns in [DataFrame](https://github.com/alexvresearch/rattle-dataframe).
+2. Fractions of a second.
+3. Dates in other patterns, such as `26 Dec 2026`.
+4. Adding months and years, and the days between two dates.
+5. The previous change, and all changes between two times.
+6. Text with the zone's name, as in `2026-12-26T18:30:00-05:00[America/New_York]`.
+
+## Updates of the database
+
+IANA publishes a few releases each year, and new versions of this library take
+them in. To use a newer release yourself, run
+`python3 tools/embed.py FOLDER RELEASE > src/data.rt` with a folder of TZif files.

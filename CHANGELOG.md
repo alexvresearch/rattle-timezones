@@ -1,0 +1,16 @@
+# Changelog
+
+## 0.1.0
+
+The first release.
+
+- Every zone of the IANA database, release 2026f, by name.
+- UTC to local time with the offset and abbreviation, and local time to UTC
+  with a choice for skipped and repeated readings.
+- Zones from TZif files and from rules such as `EST5EDT,M3.2.0,M11.1.0`.
+- Dates and times for any 64-bit second, and ISO 8601 text.
+- Every function has a proved contract.
+
+This replaces the earlier functions on `main`, such as `transition_table` and
+`resolve_local`. The Python tool that turned zone files into code is gone, since
+`Zone::read` reads them.

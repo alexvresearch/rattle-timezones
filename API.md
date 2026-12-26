@@ -1,0 +1,85 @@
+# API reference
+
+Import from `timezones`. Every time is a number of seconds in an `i64`: a UTC
+second counts from 1970-01-01 00:00:00 UTC, and a local one from the same
+reading on the local clock. The [guide](docs/README.md) explains both.
+
+## Zone
+
+| Call | Result |
+| --- | --- |
+| `Zone::named(name)` | A built-in zone such as `Europe/Paris`, or `None`. Capitals matter. |
+| `Zone::read(bytes)` | A zone from a TZif file, versions 1 to 4. |
+| `Zone::from_rule(rule)` | A zone that follows a [`Rule`](#rule) at all times. |
+| `Zone::fixed(offset, name)` | A zone that never changes. |
+| `Zone::new(kinds, changes, rule)` | A zone from its parts. The first kind holds before every change, and the rule from the last change on. |
+| `kind_at(utc)` | The [`Kind`](#kind) of time at a UTC second. |
+| `offset_at(utc)` | Seconds ahead of UTC. |
+| `to_local(utc)` | The local second. `None` if an `i64` can't hold it. |
+| `to_utc(local, choice)` | The UTC second of a clock's reading. |
+| `instants(local)` | Every UTC second of a clock's reading, from first to last. |
+| `next_change(utc)` | The first change after a UTC second. It may only change the abbreviation. |
+| `changes()`, `rule()`, `offsets()` | The parts of the zone, and every offset that it can have. |
+| `zone_names()` | The name of every built-in zone. |
+| `release()` | The release of the IANA database, such as `2026f`. |
+
+### Choice
+
+| Choice | A reading that came twice | A skipped reading |
+| --- | --- | --- |
+| `Only` | `LocalError::Repeated` | `LocalError::Skipped` |
+| `Earliest` | The first one | Moves forward by as much as the clock did |
+| `Latest` | The last one | Moves back by as much as the clock did |
+
+`LocalError::Range` means that the second doesn't fit in an `i64`.
+
+## Kind
+
+`offset` is in seconds ahead of UTC, `daylight` says whether it is daylight
+saving time, and `name` is the abbreviation, such as `CEST`.
+
+## Rule
+
+| Call | Result |
+| --- | --- |
+| `Rule::parse(text)` | A rule such as `EST5EDT,M3.2.0,M11.1.0`. A `RuleError` has the byte where the problem is. |
+| `kind_at(utc)`, `next_change(utc)` | As for a zone. |
+| `standard`, `daylight` | Public fields: a `Kind`, and maybe a `Daylight` with its `kind`, `start` and `end`. |
+
+`start` and `end` are each a `Switch` with a `day` and a `time` in seconds after
+midnight. `Day` is `Week { month, week, weekday }`, `Julian(day)` or `Ordinal(day)`.
+
+## DateTime
+
+| Call | Result |
+| --- | --- |
+| `DateTime::at(seconds)` | The date and time of any `i64`. |
+| `DateTime::new(year, month, day, hour, minute, second)` | `None` if there is no such date or time. |
+| `seconds()` | The seconds since 1970-01-01 00:00:00. `None` if it isn't valid or doesn't fit. |
+| `weekday()` | 1 for Monday to 7 for Sunday. |
+| `day_of_year()` | 1 to 366. |
+| `is_valid()` | Whether there is such a date and time. |
+| `DateTime::parse(text)` | Read `2026-12-26T18:30:00`. |
+| `to_text()` | Write the same form. |
+
+## Text with an offset
+
+| Call | Result |
+| --- | --- |
+| `Stamp::parse(text)` | Read `2026-12-26T18:30:00-05:00` as its `utc` second and `offset`. |
+| `Stamp { utc, offset }.to_text()` | Write the same form. `None` if the offset isn't a whole number of minutes. |
+| `parse_offset(text)` | Read `Z`, `+05:30` or `-08:00` as seconds. |
+| `offset_text(offset)` | Write the same form, or `None`. |
+
+## Errors
+
+| Error | Meaning |
+| --- | --- |
+| `TextError::Form` | The text doesn't have the right form. |
+| `TextError::Value` | There is no such date, time or offset. |
+| `TextError::Unknown` | `-00:00`, which says that the offset isn't known. |
+| `TextError::Range` | The second doesn't fit in an `i64`. |
+| `ZoneError::NoKind`, `UnknownKind`, `Unordered` | No kind of time, a change to a missing kind, or changes out of order. |
+| `FileError::NotZone`, `Truncated` | The bytes aren't a TZif file, or end too early. |
+| `FileError::LeapSeconds` | The file counts leap seconds, so its times aren't Unix times. |
+| `FileError::KindCount`, `Name`, `Zone`, `Rule` | A part of the file is wrong. |

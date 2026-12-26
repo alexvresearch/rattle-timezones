@@ -1,0 +1,43 @@
+//! Times of common calls on a million seconds.
+
+use std::time::Instant;
+use timezones::{Choice, DateTime, Zone};
+
+fn best<F: FnMut() -> i64 + Drop>(label: &str, mut run: F) {
+    let mut least = u128::MAX;
+    let mut sum = 0i64;
+    for _ in 0..5 {
+        let start = Instant::now();
+        sum = run();
+        least = least.min(start.elapsed().as_micros());
+    }
+    println!("{:<28} {:>8.1} ms  {}", label, least as f64 / 1000.0, sum);
+}
+
+fn main() {
+    let york = Zone::named("America/New_York").unwrap();
+    let kolkata = Zone::named("Asia/Kolkata").unwrap();
+    let mut old = Vec::new();
+    let mut new = Vec::new();
+    let mut seed = 7u64;
+    for _ in 0..1_000_000 {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        // 1970 to 2007, and 2008 to 2040.
+        old.push((seed >> 24) as i64 % 1_167_600_000);
+        new.push(1_199_200_000 + (seed >> 24) as i64 % 1_000_000_000);
+    }
+    best("offsets, 1970 to 2006", || { let mut sum = 0i64; for utc in &old { sum += york.offset_at(*utc) as i64; } sum });
+    best("offsets, 2008 to 2039", || { let mut sum = 0i64; for utc in &new { sum += york.offset_at(*utc) as i64; } sum });
+    best("offsets without a rule", || { let mut sum = 0i64; for utc in &new { sum += kolkata.offset_at(*utc) as i64; } sum });
+    best("local to UTC, 2008 to 2039", || {
+        let mut sum = 0i64;
+        for local in &new { sum += york.to_utc(*local, Choice::Earliest).unwrap() % 1000; }
+        sum
+    });
+    best("dates and times", || { let mut sum = 0i64; for utc in &new { sum += DateTime::at(*utc).day as i64; } sum });
+    best("a zone by name, 1000 times", || {
+        let mut sum = 0i64;
+        for _ in 0..1000 { sum += Zone::named("Europe/Paris").unwrap().changes().len() as i64; }
+        sum
+    });
+}

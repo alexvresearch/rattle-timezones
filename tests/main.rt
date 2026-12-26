@@ -1,1 +1,152 @@
-fn main() {}
+//! Known answers through the public interface. tools/against_python.py compares every zone.
+
+use timezones::{
+    Change, Choice, DateTime, FileError, Kind, LocalError, Rule, Stamp, TextError, Zone, ZoneError, offset_text, parse_offset,
+    release, zone_names,
+};
+
+fn seconds(text: &str) -> i64 { DateTime::parse(text).unwrap().seconds().unwrap() }
+
+fn kind(offset: i32, name: &str) -> Kind { Kind { offset, daylight: false, name: name.to_string() } }
+
+fn calendar() {
+    assert_eq!(DateTime::at(0).to_text(), "1970-01-01T00:00:00".to_string());
+    assert_eq!(DateTime::at(-1).to_text(), "1969-12-31T23:59:59".to_string());
+    assert_eq!(DateTime::at(951_782_400).to_text(), "2000-02-29T00:00:00".to_string());
+    assert_eq!(DateTime::at(i64::MAX).to_text(), "+292277026596-12-04T15:30:07".to_string());
+    assert_eq!(DateTime::at(i64::MIN).to_text(), "-292277022657-01-27T08:29:52".to_string());
+    for edge in [i64::MIN, i64::MIN + 1, -62_167_219_200, -1, 0, 1, i64::MAX] {
+        assert_eq!(DateTime::at(edge).seconds(), Some(edge));
+        assert_eq!(DateTime::parse(DateTime::at(edge).to_text().as_str()).unwrap().seconds(), Some(edge));
+    }
+    assert!(DateTime::new(1900, 2, 29, 0, 0, 0).is_none());
+    assert!(DateTime::new(2000, 2, 29, 23, 59, 59).is_some());
+    assert!(DateTime::new(2026, 13, 1, 0, 0, 0).is_none());
+    assert!(DateTime::new(2026, 4, 31, 0, 0, 0).is_none());
+    assert!(DateTime::new(2026, 4, 30, 24, 0, 0).is_none());
+    assert_eq!(DateTime::new(300_000_000_000, 1, 1, 0, 0, 0).unwrap().seconds(), None);
+    let day = DateTime::new(2026, 12, 26, 0, 0, 0).unwrap();
+    assert_eq!(day.weekday(), Some(6));
+    assert_eq!(day.day_of_year(), Some(360));
+    assert_eq!(DateTime::new(2024, 12, 31, 0, 0, 0).unwrap().day_of_year(), Some(366));
+}
+
+fn text() {
+    assert_eq!(DateTime::parse("2026-01-02 03:04:05").unwrap().second, 5);
+    assert_eq!(DateTime::parse("-00044-03-15T12:00:00").unwrap().year, -44);
+    assert_eq!(DateTime::parse("2026-02-30T00:00:00"), Err(TextError::Value));
+    for wrong in ["", "2026-01-02", "2026-01-02T03:04", "2026-1-02T03:04:05", "20a6-01-02T03:04:05", "2026-01-02t03:04:05", "+2026-01-02T03:04:05"] {
+        assert_eq!(DateTime::parse(wrong), Err(TextError::Form));
+    }
+    assert_eq!(parse_offset("+05:45"), Ok(20700));
+    assert_eq!(parse_offset("-08:00"), Ok(-28800));
+    assert_eq!(parse_offset("Z"), Ok(0));
+    assert_eq!(parse_offset("-00:00"), Err(TextError::Unknown));
+    assert_eq!(parse_offset("+24:00"), Err(TextError::Value));
+    assert_eq!(parse_offset("+0545"), Err(TextError::Form));
+    assert_eq!(offset_text(-12600), Some("-03:30".to_string()));
+    assert_eq!(offset_text(0), Some("Z".to_string()));
+    assert_eq!(offset_text(561), None);
+    assert_eq!(offset_text(86400), None);
+    assert_eq!(offset_text(i32::MIN), None);
+    let stamp = Stamp::parse("2024-11-03T01:30:00-05:00").unwrap();
+    assert_eq!(stamp, Stamp { utc: 1_730_615_400, offset: -18000 });
+    assert_eq!(stamp.to_text(), Some("2024-11-03T01:30:00-05:00".to_string()));
+    assert_eq!(Stamp::parse("2024-11-03T01:30:00"), Err(TextError::Form));
+    assert_eq!(Stamp::parse(""), Err(TextError::Form));
+}
+
+fn rules() {
+    let zone = Zone::from_rule(Rule::parse("EST5EDT,M3.2.0,M11.1.0").unwrap());
+    let start = seconds("2026-03-08T07:00:00");
+    let end = seconds("2026-11-01T06:00:00");
+    assert_eq!((zone.offset_at(start - 1), zone.offset_at(start)), (-18000, -14400));
+    assert_eq!((zone.offset_at(end - 1), zone.offset_at(end)), (-14400, -18000));
+    assert_eq!(zone.next_change(start - 1), Some(start));
+    assert_eq!(zone.next_change(start), Some(end));
+    assert_eq!(zone.next_change(i64::MAX), None);
+    // Daylight saving time all year, from RFC 9636.
+    let always = Zone::from_rule(Rule::parse("XXX3EDT4,0/0,J365/23").unwrap());
+    for day in 0..800 { assert_eq!(always.offset_at(day * 86400 + 11_000), -14400); }
+    // 29 February counts in the first rule and not in the second.
+    let bare = Zone::from_rule(Rule::parse("<+00>0<+01>,59/0,300").unwrap());
+    let julian = Zone::from_rule(Rule::parse("<+00>0<+01>,J60/0,300").unwrap());
+    assert_eq!(bare.next_change(seconds("2024-01-01T00:00:00")), Some(seconds("2024-02-29T00:00:00")));
+    assert_eq!(julian.next_change(seconds("2024-01-01T00:00:00")), Some(seconds("2024-03-01T00:00:00")));
+    for (wrong, at) in [
+        ("", 0), ("ES5", 0), ("EST", 3), ("EST25", 3), ("EST5EDT", 7), ("EST5EDT,M3.2.0", 14), ("EST5EDT,M13.2.0,M11.1.0", 9),
+        ("EST5EDT,M3.0.0,M11.1.0", 11), ("EST5EDT,J0,M11.1.0", 9), ("EST5EDT,366,1", 8), ("EST5EDT,1/168,2", 10), ("EST5EDT,1,2 ", 11),
+        ("<EST5", 5), ("<ab>5", 0),
+    ] {
+        match Rule::parse(wrong) {
+            Ok(_) => println!("{} was read", wrong),
+            Err(error) => if error.at != at { println!("{} fails at {} and not {}", wrong, error.at, at); },
+        }
+    }
+}
+
+fn zones() {
+    // Half an hour back at 7200, and a quarter of an hour ahead at 14400.
+    let kinds = vec![kind(3600, "A"), kind(1800, "B"), kind(2700, "C")];
+    let changes = vec![Change { at: 7200, kind: 1 }, Change { at: 14400, kind: 2 }];
+    let zone = Zone::new(kinds, changes, None).unwrap();
+    assert_eq!(zone.offsets(), &[3600, 2700, 1800]);
+    assert_eq!(zone.instants(9000), vec![5400, 7200]);
+    assert_eq!(zone.instants(10800), vec![9000]);
+    assert_eq!(zone.instants(16200), Vec::new());
+    assert_eq!(zone.to_utc(9000, Choice::Only), Err(LocalError::Repeated));
+    assert_eq!(zone.to_utc(9000, Choice::Earliest), Ok(5400));
+    assert_eq!(zone.to_utc(9000, Choice::Latest), Ok(7200));
+    assert_eq!(zone.to_utc(16200, Choice::Only), Err(LocalError::Skipped));
+    assert_eq!(zone.to_utc(16200, Choice::Earliest), Ok(14400));
+    assert_eq!(zone.to_utc(16200, Choice::Latest), Ok(13500));
+    assert_eq!(zone.next_change(14399), Some(14400));
+    assert_eq!(zone.next_change(14400), None);
+    assert_eq!(zone.to_local(i64::MAX), None);
+    assert_eq!(zone.instants(i64::MIN), Vec::new());
+    assert_eq!(zone.to_utc(i64::MIN, Choice::Earliest), Err(LocalError::Range));
+    assert_eq!(Zone::new(Vec::new(), Vec::new(), None), Err(ZoneError::NoKind));
+    let twice = vec![Change { at: 5, kind: 0 }, Change { at: 5, kind: 0 }];
+    assert_eq!(Zone::new(vec![kind(0, "A")], twice, None), Err(ZoneError::Unordered));
+    assert_eq!(Zone::new(vec![kind(0, "A")], vec![Change { at: 5, kind: 1 }], None), Err(ZoneError::UnknownKind));
+    let fixed = Zone::fixed(-3600, "X");
+    assert_eq!(fixed.to_utc(0, Choice::Only), Ok(3600));
+    assert_eq!(fixed.clone(), fixed);
+}
+
+fn names() {
+    assert_eq!(zone_names().len(), 597);
+    for name in zone_names() { if Zone::named(name).is_none() { println!("{} can't be read", name); } }
+    assert!(Zone::named("Europe/Atlantis").is_none());
+    assert!(Zone::named("").is_none());
+    assert_eq!(release(), "2026f");
+    // Samoa skipped 30 December 2011.
+    let apia = Zone::named("Pacific/Apia").unwrap();
+    assert_eq!(apia.to_utc(seconds("2011-12-30T12:00:00"), Choice::Only), Err(LocalError::Skipped));
+    let london = Zone::named("Europe/London").unwrap();
+    let summer = london.kind_at(seconds("2026-07-01T00:00:00"));
+    assert_eq!((summer.offset, summer.daylight, summer.name.as_str()), (3600, true, "BST"));
+}
+
+fn files() {
+    assert_eq!(Zone::read(b"").unwrap_err(), FileError::NotZone);
+    assert_eq!(Zone::read(b"TZif2").unwrap_err(), FileError::Truncated);
+    // A file from before 2005 has one block with 32-bit times: UTC+1 until 256, and then UTC.
+    let mut old = b"TZif\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0".to_vec();
+    for count in [0u8, 0, 0, 1, 2, 4] { for byte in [0, 0, 0, count] { old.push(byte); } }
+    for byte in b"\0\0\x01\0\x01\0\0\x0e\x10\0\0\0\0\0\0\0\x01AB\0\0" { old.push(*byte); }
+    let zone = Zone::read(&old).unwrap();
+    assert_eq!((zone.offset_at(255), zone.offset_at(256)), (3600, 0));
+    assert_eq!((zone.kind_at(0).name.as_str(), zone.kind_at(256).name.as_str()), ("AB", "B"));
+    for size in 0..old.len() { assert!(Zone::read(&old[..size]).is_err()); }
+}
+
+fn main() {
+    calendar();
+    text();
+    rules();
+    zones();
+    names();
+    files();
+    println!("ok");
+}
