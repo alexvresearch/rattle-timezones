@@ -1,5 +1,7 @@
 # A year of remote support shifts
 
+[Latest comparison · Reserving space for a single matching instant](workload-instants.md)
+
 A London desk needs a dispatch time for each half-hour service slot at
 eight sites. The sites span North America, Europe, Asia and Oceania.
 Their local schedules run at 15 and 45 minutes past each hour of 2024,

@@ -238,7 +238,7 @@ impl Zone {
         ensures exact { (utc : ℤ) → specs.IsInstant self.now local utc ↔ specs.In utc result }
         ensures ordered { specs.is_rising result ≡ true }
     {
-        let mut output = Vec::new();
+        let mut output = Vec::with_capacity(1);
         for offset in &self.offsets {
             if let Some(utc) = local.checked_sub(*offset as i64) {
                 if self.offset_at(utc) == *offset { output.push(utc); }

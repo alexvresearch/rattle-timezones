@@ -156,6 +156,14 @@ fn rules() {
 }
 
 fn zones() {
+    // Two consecutive rollbacks can give one reading three UTC instants.
+    let overlap = Zone::new(
+        vec![kind(3600, "A"), kind(1800, "B"), kind(0, "C")],
+        vec![Change { at: 7200, kind: 1 }, Change { at: 9000, kind: 2 }],
+        None,
+    ).unwrap();
+    assert_eq!(overlap.instants(9000), vec![5400, 7200, 9000]);
+
     // Half an hour back at 7200, and a quarter of an hour ahead at 14400.
     let kinds = vec![kind(3600, "A"), kind(1800, "B"), kind(2700, "C")];
     let changes = vec![Change { at: 7200, kind: 1 }, Change { at: 14400, kind: 2 }];

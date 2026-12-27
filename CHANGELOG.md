@@ -2,6 +2,9 @@
 
 ## Unreleased on `main`
 
+- Reserve one place for the common case in [local time lookups](benches/workload-instants.md).
+  A repeated reading can still return several matching instants.
+
 - `DateTime::add_months` and `add_years` keep the time of day and clamp to the
   last day of the target month when needed. `days_until` counts calendar days.
   `CalendarError` distinguishes invalid input from an out-of-range result.

@@ -1,0 +1,116 @@
+{
+  "workload": {
+    "peer": "pandas DatetimeIndex + NumPy",
+    "python": "3.12.16",
+    "tzdata": "# version 2026f",
+    "sites": [
+      "America/New_York",
+      "America/Los_Angeles",
+      "America/St_Johns",
+      "Europe/Paris",
+      "Asia/Kathmandu",
+      "Australia/Sydney",
+      "Australia/Lord_Howe",
+      "Pacific/Auckland"
+    ],
+    "desk": "Europe/London",
+    "year": 2024,
+    "half_hour_slots": 140544,
+    "pandas": "3.1.2",
+    "numpy": "2.5.5",
+    "nonexistent": "NaT",
+    "ambiguous": "both, in UTC order"
+  },
+  "check": {
+    "dispatches": 140544,
+    "skipped": 13,
+    "repeated": 13
+  },
+  "samples": [
+    {
+      "first": "rattle",
+      "rattle_ns": 7644867,
+      "peer_ns": 395972380,
+      "check": {
+        "dispatches": 140544,
+        "skipped": 13,
+        "repeated": 13
+      }
+    },
+    {
+      "first": "peer",
+      "rattle_ns": 7602325,
+      "peer_ns": 393588301,
+      "check": {
+        "dispatches": 140544,
+        "skipped": 13,
+        "repeated": 13
+      }
+    },
+    {
+      "first": "rattle",
+      "rattle_ns": 7634159,
+      "peer_ns": 401900503,
+      "check": {
+        "dispatches": 140544,
+        "skipped": 13,
+        "repeated": 13
+      }
+    },
+    {
+      "first": "peer",
+      "rattle_ns": 7621617,
+      "peer_ns": 393984971,
+      "check": {
+        "dispatches": 140544,
+        "skipped": 13,
+        "repeated": 13
+      }
+    },
+    {
+      "first": "rattle",
+      "rattle_ns": 7494742,
+      "peer_ns": 402433090,
+      "check": {
+        "dispatches": 140544,
+        "skipped": 13,
+        "repeated": 13
+      }
+    },
+    {
+      "first": "peer",
+      "rattle_ns": 7551326,
+      "peer_ns": 395379348,
+      "check": {
+        "dispatches": 140544,
+        "skipped": 13,
+        "repeated": 13
+      }
+    },
+    {
+      "first": "rattle",
+      "rattle_ns": 7575243,
+      "peer_ns": 401744636,
+      "check": {
+        "dispatches": 140544,
+        "skipped": 13,
+        "repeated": 13
+      }
+    }
+  ],
+  "summary_ns": {
+    "rattle": {
+      "min": 7494742,
+      "median": 7602325,
+      "max": 7644867
+    },
+    "peer": {
+      "min": 393588301,
+      "median": 395972380,
+      "max": 402433090
+    }
+  },
+  "python": "3.12.16",
+  "platform": "Linux-6.8.0-117-generic-x86_64-with-glibc2.41",
+  "binary_sha256": "2154c97bc837c902bc1e3f8a1c32e969adc7873ca4d2f7aca3ca48776feef899"
+}
