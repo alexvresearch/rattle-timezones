@@ -143,8 +143,14 @@ fn rules() {
         ("<EST5", 5), ("<ab>5", 0),
     ] {
         match Rule::parse(wrong) {
-            Ok(_) => println!("{} was read", wrong),
-            Err(error) => if error.at != at { println!("{} fails at {} and not {}", wrong, error.at, at); },
+            Ok(_) => {
+                println!("{} was read", wrong);
+                panic!("expected a rule error");
+            }
+            Err(error) => if error.at != at {
+                println!("{} fails at {} and not {}", wrong, error.at, at);
+                panic!("wrong rule error position");
+            },
         }
     }
 }
@@ -180,7 +186,12 @@ fn zones() {
 
 fn names() {
     assert_eq!(zone_names().len(), 597);
-    for name in zone_names() { if Zone::named(name).is_none() { println!("{} can't be read", name); } }
+    for name in zone_names() {
+        if Zone::named(name).is_none() {
+            println!("{} can't be read", name);
+            panic!("missing zone");
+        }
+    }
     assert!(Zone::named("Europe/Atlantis").is_none());
     assert!(Zone::named("").is_none());
     assert_eq!(release(), "2026f");
