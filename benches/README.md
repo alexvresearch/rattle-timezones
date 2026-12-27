@@ -1,5 +1,7 @@
 # Benchmarks
 
+[Schedule a year of remote support shifts across eight sites](workload.md)
+
 One million seconds, times in milliseconds on one core. Lower is faster.
 
 | Task | Rattle | Python `zoneinfo` |

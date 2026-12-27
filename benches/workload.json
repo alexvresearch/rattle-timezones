@@ -1,0 +1,134 @@
+{
+  "workload": {
+    "peer": "Python datetime + zoneinfo",
+    "python": "3.12.16",
+    "tzdata": "# version 2026f",
+    "sites": [
+      "America/New_York",
+      "America/Los_Angeles",
+      "America/St_Johns",
+      "Europe/Paris",
+      "Asia/Kathmandu",
+      "Australia/Sydney",
+      "Australia/Lord_Howe",
+      "Pacific/Auckland"
+    ],
+    "desk": "Europe/London",
+    "year": 2024,
+    "half_hour_slots": 140544
+  },
+  "check": {
+    "dispatches": 140544,
+    "skipped": 13,
+    "repeated": 13
+  },
+  "samples": [
+    {
+      "first": "rattle",
+      "rattle_ns": 7645520,
+      "peer_ns": 383634446,
+      "check": {
+        "dispatches": 140544,
+        "skipped": 13,
+        "repeated": 13
+      }
+    },
+    {
+      "first": "peer",
+      "rattle_ns": 7877103,
+      "peer_ns": 385292274,
+      "check": {
+        "dispatches": 140544,
+        "skipped": 13,
+        "repeated": 13
+      }
+    },
+    {
+      "first": "rattle",
+      "rattle_ns": 7697937,
+      "peer_ns": 377989378,
+      "check": {
+        "dispatches": 140544,
+        "skipped": 13,
+        "repeated": 13
+      }
+    },
+    {
+      "first": "peer",
+      "rattle_ns": 7463354,
+      "peer_ns": 391004508,
+      "check": {
+        "dispatches": 140544,
+        "skipped": 13,
+        "repeated": 13
+      }
+    },
+    {
+      "first": "rattle",
+      "rattle_ns": 7595395,
+      "peer_ns": 376913632,
+      "check": {
+        "dispatches": 140544,
+        "skipped": 13,
+        "repeated": 13
+      }
+    },
+    {
+      "first": "peer",
+      "rattle_ns": 7697812,
+      "peer_ns": 383452613,
+      "check": {
+        "dispatches": 140544,
+        "skipped": 13,
+        "repeated": 13
+      }
+    },
+    {
+      "first": "rattle",
+      "rattle_ns": 7685937,
+      "peer_ns": 379472707,
+      "check": {
+        "dispatches": 140544,
+        "skipped": 13,
+        "repeated": 13
+      }
+    }
+  ],
+  "summary_ns": {
+    "rattle": {
+      "min": 7463354,
+      "median": 7685937,
+      "max": 7877103
+    },
+    "peer": {
+      "min": 376913632,
+      "median": 383452613,
+      "max": 391004508
+    }
+  },
+  "python": "3.12.16",
+  "platform": "Linux-6.8.0-117-generic-x86_64-with-glibc2.41",
+  "binary_sha256": "20a08c13d68b35f7cbfe9714407fcbd39f683861553707370088028d89de9aff",
+  "run": {
+    "date_utc": "2026-12-27",
+    "library_base": "666bba8187bf7e3c104752710a0dd2ef4edb5094",
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "runner_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "host": "Apple M4 Pro",
+    "vm": "Linux aarch64, 8 vCPUs, translated linux/amd64 containers",
+    "rattle_flags": [
+      "--unproved",
+      "-O3"
+    ],
+    "blas_threads": 1,
+    "warmups_per_sample": 1,
+    "source_sha256": {
+      "run": "37da5c1036a6c1a81163ac74adca51560531e61ef791db13cc2eb28845ebd85b",
+      "toolchain.sh": "79ad3f88a539025ed1c8940ec0553c8cec5af037a8b5b4e997f1f2a9a2f50d37",
+      "benches/workload.rt": "3fb8172eac30662e16595cf1f127fd046051463f15d1ad582c979925ebeb38f8",
+      "benches/workload.py": "1a6e6dc18b30412b00cadb4b31ddb45eaddd6359ea637aac590db918c245cc64",
+      "benches/workload_pandas.py": "ec988b742a76b517d0b310edcb5c5fba5429c545f544328815e99b3ced3fc724",
+      "benches/measure.py": "e173cb82c4ef2e9d9320b7d934497268cb323811f4149f8177a5d81a86398ec5"
+    }
+  }
+}

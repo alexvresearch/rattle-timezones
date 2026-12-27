@@ -10,17 +10,21 @@ compile() {
         with_rattle sh -ec '
             tar --no-same-owner --warning=no-unknown-keyword -xf -
             main=$1
+            mode=$2
             set -- build --unproved --crate-name app --output "$PWD/app" \
                 --library-crates core,os,access,heap,global,alloc,std
+            if [ "$mode" = build-workload ]; then set -- "$@" -O3; fi
             for dep in core os access heap global alloc std; do
                 set -- "$@" "$dep=$RATTLE_HOME/lib/std/$dep/$dep.rti"
             done
             rattle "$@" "timezones=$PWD/src/lib.rt,core,os,std" "app=$PWD/$main,core,os,std,timezones" >&2
+            if [ "$mode" = build-workload ]; then exec cat "$PWD/app"; fi
             exec timeout -k 3s 120s "$PWD/app"
-        ' sh "$1"
+        ' sh "$1" "${2-run}"
 }
 
 case "${1-example}" in
+    build-workload) compile benches/workload.rt build-workload ;;
     example) compile examples/quickstart.rt ;;
     test) for file in tests/*.rt; do compile "$file"; done ;;
     prove)
@@ -40,5 +44,5 @@ case "${1-example}" in
         ;;
     check) ./run test; for file in examples/*.rt; do ./run "$file"; done; exec ./run prove ;;
     *.rt) compile "$1" ;;
-    *) echo "usage: ./run [example|test|prove|check|examples/file.rt]" >&2; exit 2 ;;
+    *) echo "usage: ./run [example|test|prove|check|build-workload|examples/file.rt]" >&2; exit 2 ;;
 esac

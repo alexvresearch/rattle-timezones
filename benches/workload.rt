@@ -1,0 +1,47 @@
+//! Generate the dispatch calendar for a remote support desk in London.
+use std::time::Instant;
+use timezones::{DateTime, Zone};
+
+#[derive(Drop)]
+struct Dispatch {
+    slot: usize,
+    utc: i64,
+    london: DateTime,
+}
+
+fn calendar(sites: &[Zone], desk: &Zone, slots: &[i64]) -> Vec<Dispatch> {
+    let mut rows = Vec::with_capacity(sites.len() * slots.len());
+    let mut slot = 0usize;
+    for site in sites {
+        for wall in slots {
+            for utc in site.instants(*wall) {
+                let london = DateTime::at(desk.to_local(utc).unwrap());
+                rows.push(Dispatch { slot, utc, london });
+            }
+            slot += 1;
+        }
+    }
+    rows
+}
+
+fn main() {
+    let mut sites = Vec::new();
+    for i in 0..8 {
+        let bytes = std::fs::read(&format!("site{}.tzif", i)).unwrap();
+        sites.push(Zone::read(&bytes).unwrap());
+    }
+    let desk = Zone::read(&std::fs::read("desk.tzif").unwrap()).unwrap();
+    let first = DateTime::parse("2024-01-01T00:15:00").unwrap().seconds().unwrap();
+    let mut slots = Vec::new();
+    for i in 0..366 * 48 {
+        slots.push(first + i as i64 * 1800);
+    }
+
+    std::hint::black_box(calendar(&sites, &desk, &slots));
+    let start = Instant::now();
+    let rows = calendar(&sites, &desk, &slots);
+    println!("{}", start.elapsed().as_nanos());
+    for row in rows {
+        println!("{} {} {}", row.slot, row.utc, row.london.to_text());
+    }
+}
