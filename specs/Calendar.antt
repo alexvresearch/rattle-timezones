@@ -2,8 +2,8 @@
 -- cycle long before any time that an i64 of seconds can reach.
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
 from Rattle.core.specs.Numbers.Int use greatest, least
-from Rattle.timezones.types use calendar-DateTime
-from RattleGenerated.Prelude use None, Option, Some
+from Rattle.timezones.types use calendar-CalendarError, calendar-DateTime
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIntegers.Integer use leb_ℤ, neg_ℤ, pos, positive_part, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
 from native.Bool use eqb, leb, ltb
 from native.List use get_or
@@ -75,3 +75,24 @@ weekday_in it = cond (is_valid it) (Some (day_number it % 7 + 1)) None
 
 abbrev pub day_of_year_in : calendar-DateTime → Option ℕ
 day_of_year_in it = cond (is_valid it) (Some (month_start (is_leap (year_number it.year)) it.month + it.day)) None
+
+-- Month zero is January of year -300000000000.
+abbrev pub shift_months : calendar-DateTime → ℤ → Result calendar-DateTime calendar-CalendarError
+shift_months it months =
+  let index = (it.year +ℤ pos 300000000000) *ℤ pos 12 +ℤ pos (it.month - 1) +ℤ months in
+  let year = pos (positive_part index / 12) -ℤ pos 300000000000 in
+  let month = positive_part index % 12 + 1 in
+  let leap = is_leap (year_number year) in
+  let last = month_start leap (month + 1) - month_start leap month in
+  cond (is_valid it)
+    (cond (leb_ℤ (pos 0) index && leb_ℤ index (pos 7200000000011))
+      (Ok (record { year = year; month = month; day = cond (leb it.day last) it.day last;
+                    hour = it.hour; minute = it.minute; second = it.second }))
+      (Err calendar-CalendarError.Range))
+    (Err calendar-CalendarError.Invalid)
+
+abbrev pub days_until : calendar-DateTime → calendar-DateTime → Result ℤ calendar-CalendarError
+days_until start end =
+  cond (is_valid start && is_valid end)
+    (Ok (pos (day_number end) -ℤ pos (day_number start)))
+    (Err calendar-CalendarError.Invalid)

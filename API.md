@@ -62,6 +62,19 @@ midnight. `Day` is `Week { month, week, weekday }`, `Julian(day)` or `Ordinal(da
 | `DateTime::parse(text)` | Read `2026-12-26T18:30:00`. |
 | `to_text()` | Write the same form. |
 
+### Calendar arithmetic (unreleased on `main`)
+
+| Call | Result |
+| --- | --- |
+| `add_months(months: i64)` | `Result<DateTime, CalendarError>`. Move directly to the target month, keeping the time of day. If the original day doesn't exist there, use the last day of that month. |
+| `add_years(years: i64)` | `Result<DateTime, CalendarError>`. The same as moving twelve months per year. February 29 becomes February 28 in a common year. |
+| `days_until(end: &DateTime)` | `Result<i64, CalendarError>`. The signed number of midnights from this date to `end`, ignoring both clock times. Negative if `end` is earlier in the calendar. |
+
+Negative amounts move backward. All three calls validate the entire reading,
+including its time, and work even when `seconds()` would overflow. They apply
+no zone rules. To resolve a result in a zone, check that `seconds()` returns
+a local second and pass it to [`to_utc`](#choice) with the desired choice.
+
 ## Text with an offset
 
 | Call | Result |
@@ -75,6 +88,8 @@ midnight. `Day` is `Week { month, week, weekday }`, `Julian(day)` or `Ordinal(da
 
 | Error | Meaning |
 | --- | --- |
+| `CalendarError::Invalid` | An input fails `is_valid()`, even for a shift of zero. |
+| `CalendarError::Range` | The target year falls outside −300,000,000,000 through 300,000,000,000 inclusive. |
 | `TextError::Form` | The text doesn't have the right form. |
 | `TextError::Value` | There is no such date, time or offset. |
 | `TextError::Unknown` | `-00:00`, which says that the offset isn't known. |

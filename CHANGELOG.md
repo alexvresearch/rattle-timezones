@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased on `main`
+
+- `DateTime::add_months` and `add_years` keep the time of day and clamp to the
+  last day of the target month when needed. `days_until` counts calendar days.
+  `CalendarError` distinguishes invalid input from an out-of-range result.
+
 ## 0.1.1
 
 - Every function is now proved to end. The documentation of 0.1.0 already said

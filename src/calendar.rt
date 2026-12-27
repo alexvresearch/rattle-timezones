@@ -1,7 +1,7 @@
 //! The Gregorian calendar, which repeats every 400 years.
 
 ghost { from Prim.Native.Nat use ◌+◌, ◌≤◌, ◌<◌ };
-ghost { from RattleIntegers.Integer use ◌-ℤ◌, pos };
+ghost { from RattleIntegers.Integer use ◌-ℤ◌, ◌+ℤ◌, ◌*ℤ◌, pos };
 ghost { from std.Path use ◌≡◌ };
 ghost { from std.Bool use true };
 
@@ -25,6 +25,15 @@ pub struct DateTime {
     pub hour: u8,
     pub minute: u8,
     pub second: u8,
+}
+
+/// An error in calendar arithmetic.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum CalendarError {
+    /// An input date or time is invalid.
+    Invalid,
+    /// The result lies outside years -300 billion through 300 billion.
+    Range,
 }
 
 /// Whether a year has 366 days. Year number zero follows a year that 400 divides.
@@ -176,6 +185,54 @@ impl DateTime {
         let total = days * 86400 + time;
         if total < i64::MIN as i128 || total > i64::MAX as i128 { return None; }
         Some(total as i64)
+    }
+
+    /// Move by whole months, keeping the clock time. If the day doesn't exist
+    /// in the target month, use its last day.
+    pub fn add_months(&self, months: i64) -> Result<DateTime, CalendarError>
+        ensures { result ≡ specs.shift_months self.now months }
+    {
+        self.shift(0, months)
+    }
+
+    /// Move by whole years. February 29 becomes February 28 in a common year.
+    pub fn add_years(&self, years: i64) -> Result<DateTime, CalendarError>
+        ensures { result ≡ specs.shift_months self.now (years *ℤ pos 12) }
+    {
+        self.shift(years, 0)
+    }
+
+    fn shift(&self, years: i64, months: i64) -> Result<DateTime, CalendarError>
+        ensures { result ≡ specs.shift_months self.now (years *ℤ pos 12 +ℤ months) }
+    {
+        if !self.is_valid() { return Err(CalendarError::Invalid); }
+        // Count from January of the earliest supported year so division is
+        // unsigned even when crossing year zero.
+        let delta = years as i128 * 12 + months as i128;
+        let index = (self.year as i128 + 300_000_000_000) * 12 + self.month as i128 - 1 + delta;
+        // Both endpoints are full years, for 600,000,000,001 years of 12 months.
+        if index < 0 || index >= 7_200_000_000_012 { return Err(CalendarError::Range); }
+        let year = (index as u64 / 12) as i64 - 300_000_000_000;
+        let month = index as u64 % 12 + 1;
+        let leap = is_leap((year + YEARS - 1) as u64);
+        let last = month_start(leap, month + 1) - month_start(leap, month);
+        Ok(DateTime {
+            year,
+            month: month as u8,
+            day: (self.day as u64).min(last) as u8,
+            hour: self.hour,
+            minute: self.minute,
+            second: self.second,
+        })
+    }
+
+    /// Signed calendar days to the other date. Both times must be valid,
+    /// but they don't affect the count.
+    pub fn days_until(&self, end: &DateTime) -> Result<i64, CalendarError>
+        ensures { result ≡ specs.days_until self.now end.now }
+    {
+        if !self.is_valid() || !end.is_valid() { return Err(CalendarError::Invalid); }
+        Ok(end.day_number() as i64 - self.day_number() as i64)
     }
 
     /// The day of the week, from 1 for Monday to 7 for Sunday.

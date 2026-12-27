@@ -74,6 +74,7 @@ Err(Skipped)
 
 | Program | What it shows |
 | --- | --- |
+| [monthly.rt](examples/monthly.rt) | Monthly appointments across a short month and a clock change (unreleased on `main`) |
 | [meeting.rt](examples/meeting.rt) | One meeting on the clocks of four cities |
 | [repeated.rt](examples/repeated.rt) | A time that came twice, and how its offset tells which one |
 | [rules.rt](examples/rules.rt) | A zone from a rule, and its next changes |

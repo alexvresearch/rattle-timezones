@@ -1,7 +1,7 @@
 //! Known answers through the public interface. tools/against_python.py compares every zone.
 
 use timezones::{
-    Change, Choice, DateTime, FileError, Kind, LocalError, Rule, Stamp, TextError, Zone, ZoneError, offset_text, parse_offset,
+    CalendarError, Change, Choice, DateTime, FileError, Kind, LocalError, Rule, Stamp, TextError, Zone, ZoneError, offset_text, parse_offset,
     release, zone_names,
 };
 
@@ -29,6 +29,70 @@ fn calendar() {
     assert_eq!(day.weekday(), Some(6));
     assert_eq!(day.day_of_year(), Some(360));
     assert_eq!(DateTime::new(2024, 12, 31, 0, 0, 0).unwrap().day_of_year(), Some(366));
+}
+
+fn arithmetic() {
+    let start = DateTime::new(2024, 1, 31, 9, 15, 37).unwrap();
+    let leap = DateTime::new(2024, 2, 29, 9, 15, 37).unwrap();
+    assert_eq!(start.add_months(1), Ok(leap));
+    assert_eq!(leap.add_years(-1), Ok(DateTime::new(2023, 2, 28, 9, 15, 37).unwrap()));
+    assert_eq!(leap.add_years(4), Ok(DateTime::new(2028, 2, 29, 9, 15, 37).unwrap()));
+    assert_eq!(start.add_months(2).unwrap().day, 31);
+    assert_eq!(leap.add_months(1).unwrap().day, 29);
+    assert_eq!(start.add_months(-3), Ok(DateTime::new(2023, 10, 31, 9, 15, 37).unwrap()));
+    assert_eq!(start.add_months(0), Ok(start));
+
+    let zero = DateTime::new(0, 1, 31, 0, 0, 0).unwrap();
+    assert_eq!(zero.add_months(-1), Ok(DateTime::new(-1, 12, 31, 0, 0, 0).unwrap()));
+    assert_eq!(zero.add_months(1).unwrap().day, 29);
+    let century = DateTime::new(2000, 2, 29, 0, 0, 0).unwrap();
+    assert_eq!(century.add_years(-100).unwrap().day, 28);
+    assert_eq!(century.add_years(-400).unwrap().day, 29);
+
+    let first = DateTime::new(-300_000_000_000, 1, 1, 0, 0, 0).unwrap();
+    let last = DateTime::new(300_000_000_000, 12, 1, 0, 0, 0).unwrap();
+    assert_eq!(first.add_months(7_200_000_000_011), Ok(last));
+    assert_eq!(last.add_months(-7_200_000_000_011), Ok(first));
+    assert_eq!(last.add_months(1), Err(CalendarError::Range));
+    assert_eq!(first.add_months(-1), Err(CalendarError::Range));
+    assert_eq!(last.add_years(1), Err(CalendarError::Range));
+    assert_eq!(first.add_years(-1), Err(CalendarError::Range));
+    for delta in [i64::MIN, i64::MAX] {
+        assert_eq!(start.add_months(delta), Err(CalendarError::Range));
+        assert_eq!(start.add_years(delta), Err(CalendarError::Range));
+    }
+    let mut invalid = start;
+    invalid.day = 0;
+    assert_eq!(invalid.add_months(0), Err(CalendarError::Invalid));
+    assert_eq!(invalid.add_years(i64::MAX), Err(CalendarError::Invalid));
+}
+
+fn distances() {
+    let before = DateTime::new(2024, 2, 28, 23, 59, 59).unwrap();
+    let next = DateTime::new(2024, 2, 29, 0, 0, 0).unwrap();
+    let after = DateTime::new(2024, 3, 1, 0, 0, 0).unwrap();
+    assert_eq!(before.days_until(&next), Ok(1));
+    assert_eq!(before.days_until(&after), Ok(2));
+    assert_eq!(after.days_until(&before), Ok(-2));
+    assert_eq!(before.days_until(&DateTime::new(2024, 2, 28, 0, 0, 0).unwrap()), Ok(0));
+    let first = DateTime::new(-300_000_000_000, 1, 1, 0, 0, 0).unwrap();
+    let last = first.add_years(600_000_000_000).unwrap();
+    assert_eq!(first.days_until(&last), Ok(219_145_500_000_000));
+    let mut invalid = next;
+    invalid.hour = 24;
+    assert_eq!(invalid.days_until(&after), Err(CalendarError::Invalid));
+    assert_eq!(after.days_until(&invalid), Err(CalendarError::Invalid));
+}
+
+fn shifted_readings() {
+    let paris = Zone::named("Europe/Paris").unwrap();
+    let jan = DateTime::new(2024, 1, 31, 2, 30, 0).unwrap();
+    let gap = jan.add_months(2).unwrap().seconds().unwrap();
+    assert_eq!(paris.to_utc(gap, Choice::Only), Err(LocalError::Skipped));
+    let sep = DateTime::new(2024, 9, 27, 2, 30, 0).unwrap();
+    let fold = sep.add_months(1).unwrap().seconds().unwrap();
+    assert_eq!(paris.to_utc(fold, Choice::Only), Err(LocalError::Repeated));
+    assert_eq!(paris.instants(fold), vec![fold - 7200, fold - 3600]);
 }
 
 fn text() {
@@ -143,6 +207,9 @@ fn files() {
 
 fn main() {
     calendar();
+    arithmetic();
+    distances();
+    shifted_readings();
     text();
     rules();
     zones();

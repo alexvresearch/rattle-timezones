@@ -12,7 +12,7 @@ mod rule;
 mod text;
 mod zone;
 
-pub use calendar::DateTime;
+pub use calendar::{CalendarError, DateTime};
 pub use data::release;
 pub use file::FileError;
 pub use names::zone_names;

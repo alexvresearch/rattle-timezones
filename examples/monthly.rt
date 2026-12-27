@@ -1,0 +1,17 @@
+//! Schedule from the original date so a shorter month doesn't move later meetings.
+use timezones::{Choice, DateTime, LocalError, Zone};
+
+fn main() {
+    let paris = Zone::named("Europe/Paris").unwrap();
+    let first = DateTime::new(2024, 1, 31, 2, 30, 0).unwrap();
+    let february = first.add_months(1).unwrap();
+    let march = first.add_months(2).unwrap();
+    println!("{} and {}", february.to_text(), march.to_text());
+    println!("{} calendar days apart", february.days_until(&march).unwrap());
+
+    let local = march.seconds().unwrap();
+    assert_eq!(paris.to_utc(local, Choice::Only), Err(LocalError::Skipped));
+    let moved = paris.to_utc(local, Choice::Earliest).unwrap();
+    let actual = DateTime::at(paris.to_local(moved).unwrap());
+    println!("After the clock change: {}", actual.to_text());
+}

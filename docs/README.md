@@ -62,3 +62,14 @@ between `<` and `>`, as in `<+0545>-5:45`.
 Dates use the Gregorian calendar for all years, also before 1582. Year 0 is
 1 BC. A 64-bit second reaches about 292 billion years in both directions. Years
 outside 0 to 9999 are written with a sign and at least five digits.
+
+### Monthly appointments (unreleased on `main`)
+
+For an appointment on the 31st, calculate each date from the original reading.
+In 2024, one month from January 31 lands on February 29. Another month from
+there lands on March 29. Two months from January 31 lands on March 31.
+
+In Paris, the clocks skipped 02:30 on March 31 that year. The date arithmetic
+keeps 02:30. Only the call to `to_utc` needs a choice about that gap.
+[`monthly.rt`](../examples/monthly.rt) shows both steps. The number of
+calendar days from one date to another is independent of clock changes.
