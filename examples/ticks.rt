@@ -1,0 +1,14 @@
+//! Keep the fraction of each event when displaying a nanosecond log in Tokyo.
+use timezones::{DateTime, Instant, LocalTime, TickUnit, Zone};
+
+fn main() {
+    let tokyo = Zone::named("Asia/Tokyo").unwrap();
+    for count in [-1i64, 0, 1_234_567_890] {
+        let event = Instant::from_ticks(count, TickUnit::Nanoseconds);
+        let (utc, nanos) = event.parts();
+        let local = LocalTime::new(tokyo.to_local(utc).unwrap(), nanos).unwrap();
+        let (second, fraction) = local.parts();
+        println!("{} ns UTC -> {} plus {} ns in Tokyo", count, DateTime::at(second).to_text(), fraction);
+        assert_eq!(event.to_ticks(TickUnit::Nanoseconds), Ok(count));
+    }
+}

@@ -1,8 +1,8 @@
 //! Known answers through the public interface. tools/against_python.py compares every zone.
 
 use timezones::{
-    CalendarError, Change, Choice, DateTime, FileError, FileLimits, Kind, LocalError, PageError, ReadError,
-    Rule, Stamp, TextError, Zone, ZoneError, offset_text, parse_offset, release, zone_names,
+    CalendarError, Change, Choice, DateTime, FileError, FileLimits, Instant, Kind, LocalError, LocalTime, PageError,
+    ReadError, Rule, Stamp, TextError, TickError, TickUnit, Zone, ZoneError, offset_text, parse_offset, release, zone_names,
 };
 
 fn seconds(text: &str) -> i64 { DateTime::parse(text).unwrap().seconds().unwrap() }
@@ -396,7 +396,45 @@ fn bounded_files() {
     assert_eq!(Zone::read_bounded(&bytes, exact), Err(ReadError::File(FileError::Rule)));
 }
 
+fn ticks() {
+    let ms = TickUnit::Milliseconds;
+    let us = TickUnit::Microseconds;
+    let ns = TickUnit::Nanoseconds;
+    let before = Instant::from_ticks(-1, ns);
+    assert_eq!(before.parts(), (-1, 999_999_999));
+    assert_eq!(before.to_ticks(us), Err(TickError::Precision));
+    assert!(before.is_before(&Instant::from_ticks(0, ns)));
+    assert!(!before.is_before(&before));
+    assert_eq!(LocalTime::from_ticks(-1, ms).parts(), (-1, 999_000_000));
+    assert_eq!(LocalTime::from_ticks(-1_000_001, us).parts(), (-2, 999_999_000));
+    assert!(LocalTime::from_ticks(-2, ns).is_before(&LocalTime::from_ticks(-1, ns)));
+    assert_eq!(Instant::new(1, 1_000_000_000), None);
+    assert_eq!(LocalTime::new(0, u32::MAX), None);
+    assert_eq!(Instant::new(-1, 999_999_999), Some(before));
+    assert_eq!(Instant::from_ticks(-12, ms).to_ticks(us), Ok(-12_000));
+    assert_eq!(LocalTime::from_ticks(12_000_000, ns).to_ticks(ms), Ok(12));
+    assert_eq!(LocalTime::from_ticks(12_001, us).to_ticks(ms), Err(TickError::Precision));
+    assert_eq!(Instant::new(i64::MAX, 0).unwrap().to_ticks(ms), Err(TickError::Range));
+    assert_eq!(LocalTime::new(i64::MIN, 1).unwrap().to_ticks(ms), Err(TickError::Precision));
+    assert_eq!(LocalTime::new(i64::MIN, 0).unwrap().to_ticks(ns), Err(TickError::Range));
+    // The floor second alone overflows when converted to ticks at MIN.
+    // The positive fraction brings the combined count back into range.
+    for unit in [ms, us, ns] {
+        for count in [i64::MIN, i64::MIN + 1, -1_000_000_000, -1, 0, 1, i64::MAX] {
+            let instant = Instant::from_ticks(count, unit);
+            let local = LocalTime::from_ticks(count, unit);
+            assert_eq!(instant.parts(), local.parts());
+            assert_eq!(instant.to_ticks(unit), Ok(count));
+            assert_eq!(local.to_ticks(unit), Ok(count));
+        }
+    }
+    assert_eq!(Instant::from_ticks(i64::MIN, ns).parts(), (-9_223_372_037, 145_224_192));
+    assert_eq!(Instant::new(-9_223_372_037, 145_224_191).unwrap().to_ticks(ns), Err(TickError::Range));
+    assert_eq!(Instant::new(9_223_372_036, 854_775_808).unwrap().to_ticks(ns), Err(TickError::Range));
+}
+
 fn main() {
+    ticks();
     calendar();
     arithmetic();
     distances();

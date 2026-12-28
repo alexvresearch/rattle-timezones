@@ -16,6 +16,9 @@ library covers.
 
 ## Unreleased on `main`
 
+[Fractional times](API.md#fractional-times-unreleased-on-main) support
+exact tick conversion and ordering for UTC instants and local readings.
+
 [Bounded TZif input](API.md#bounded-tzif-input-unreleased-on-main) checks
 the file size and both headers before decoding newer files.
 
@@ -32,7 +35,7 @@ also apply switches across New Year when selecting the offset and abbreviation.
 ## Next
 
 1. A zone for timestamp columns in [DataFrame](https://github.com/alexvresearch/rattle-dataframe).
-2. Fractions of a second.
+2. Fractional zone conversion and timestamp parsing and formatting.
 3. Dates in other patterns, such as `26 Dec 2026`.
 4. Text with the zone's name, as in `2026-12-26T18:30:00-05:00[America/New_York]`.
 

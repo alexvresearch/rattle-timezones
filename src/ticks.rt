@@ -1,0 +1,136 @@
+//! Fractional UTC instants and local clock readings at nanosecond resolution.
+
+ghost { from RattleIntegers.Integer use ltb_ℤ };
+ghost { from std.Path use ◌≡◌ };
+
+/// Unit of a signed tick count from 1970-01-01 00:00:00.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum TickUnit {
+    Milliseconds,
+    Microseconds,
+    Nanoseconds,
+}
+
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum TickError {
+    /// This unit would discard part of the fraction.
+    Precision,
+    /// The exact count does not fit in an i64.
+    Range,
+}
+
+/// A point on the UTC timeline.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Instant {
+    seconds: i64,
+    nanos: u32,
+}
+
+/// A local clock reading, with no offset or time zone assigned.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct LocalTime {
+    seconds: i64,
+    nanos: u32,
+}
+
+fn split_ticks(ticks: i64, unit: TickUnit) -> (i64, u32)
+    ensures { specs.Decomposes unit ticks result.0 result.1 }
+{
+    if ticks >= 0 {
+        let n = ticks as u64;
+        return match unit {
+            TickUnit::Milliseconds => (ticks / 1000, (n % 1000) as u32 * 1_000_000),
+            TickUnit::Microseconds => (ticks / 1_000_000, (n % 1_000_000) as u32 * 1000),
+            TickUnit::Nanoseconds => (ticks / 1_000_000_000, (n % 1_000_000_000) as u32),
+        };
+    }
+    // Count backward from the final tick before the epoch to avoid negating MIN.
+    let n = (-1 - ticks) as u64;
+    match unit {
+        TickUnit::Milliseconds => (-1 - (n / 1000) as i64, (999 - n % 1000) as u32 * 1_000_000),
+        TickUnit::Microseconds => (-1 - (n / 1_000_000) as i64, (999_999 - n % 1_000_000) as u32 * 1000),
+        TickUnit::Nanoseconds => (-1 - (n / 1_000_000_000) as i64, (999_999_999 - n % 1_000_000_000) as u32),
+    }
+}
+
+fn total_nanos(seconds: i64, nanos: u32) -> i128
+    ensures { result ≡ specs.nanoseconds_of seconds nanos }
+{
+    seconds as i128 * 1_000_000_000 + nanos as i128
+}
+
+fn join_ticks(seconds: i64, nanos: u32, unit: TickUnit) -> Result<i64, TickError>
+    ensures { result ≡ specs.to_ticks unit seconds nanos }
+{
+    let total = match unit {
+        TickUnit::Milliseconds => {
+            if nanos % 1_000_000 != 0 { return Err(TickError::Precision); }
+            seconds as i128 * 1000 + (nanos / 1_000_000) as i128
+        }
+        TickUnit::Microseconds => {
+            if nanos % 1000 != 0 { return Err(TickError::Precision); }
+            seconds as i128 * 1_000_000 + (nanos / 1000) as i128
+        }
+        TickUnit::Nanoseconds => total_nanos(seconds, nanos),
+    };
+    if total < i64::MIN as i128 || total > i64::MAX as i128 { return Err(TickError::Range); }
+    Ok(total as i64)
+}
+
+impl Instant {
+    /// A floor second and the nanoseconds since it began.
+    pub fn new(seconds: i64, nanos: u32) -> Option<Instant>
+        ensures { result ≡ specs.instant seconds nanos }
+    {
+        if nanos >= 1_000_000_000 { return None; }
+        Some(Instant { seconds, nanos })
+    }
+
+    pub fn from_ticks(ticks: i64, unit: TickUnit) -> Instant
+        ensures { specs.Decomposes unit ticks result.seconds result.nanos }
+    {
+        let (seconds, nanos) = split_ticks(ticks, unit);
+        Instant { seconds, nanos }
+    }
+
+    pub fn parts(&self) -> (i64, u32)
+        ensures { result ≡ (self.now.seconds, self.now.nanos) }
+    { (self.seconds, self.nanos) }
+
+    pub fn to_ticks(&self, unit: TickUnit) -> Result<i64, TickError>
+        ensures { result ≡ specs.to_ticks unit self.now.seconds self.now.nanos }
+    { join_ticks(self.seconds, self.nanos, unit) }
+
+    pub fn is_before(&self, other: &Instant) -> bool
+        ensures { result ≡ ltb_ℤ (specs.nanoseconds_of self.now.seconds self.now.nanos) (specs.nanoseconds_of other.now.seconds other.now.nanos) }
+    { total_nanos(self.seconds, self.nanos) < total_nanos(other.seconds, other.nanos) }
+}
+
+impl LocalTime {
+    /// A floor second and the nanoseconds since it began.
+    pub fn new(seconds: i64, nanos: u32) -> Option<LocalTime>
+        ensures { result ≡ specs.local_time seconds nanos }
+    {
+        if nanos >= 1_000_000_000 { return None; }
+        Some(LocalTime { seconds, nanos })
+    }
+
+    pub fn from_ticks(ticks: i64, unit: TickUnit) -> LocalTime
+        ensures { specs.Decomposes unit ticks result.seconds result.nanos }
+    {
+        let (seconds, nanos) = split_ticks(ticks, unit);
+        LocalTime { seconds, nanos }
+    }
+
+    pub fn parts(&self) -> (i64, u32)
+        ensures { result ≡ (self.now.seconds, self.now.nanos) }
+    { (self.seconds, self.nanos) }
+
+    pub fn to_ticks(&self, unit: TickUnit) -> Result<i64, TickError>
+        ensures { result ≡ specs.to_ticks unit self.now.seconds self.now.nanos }
+    { join_ticks(self.seconds, self.nanos, unit) }
+
+    pub fn is_before(&self, other: &LocalTime) -> bool
+        ensures { result ≡ ltb_ℤ (specs.nanoseconds_of self.now.seconds self.now.nanos) (specs.nanoseconds_of other.now.seconds other.now.nanos) }
+    { total_nanos(self.seconds, self.nanos) < total_nanos(other.seconds, other.nanos) }
+}

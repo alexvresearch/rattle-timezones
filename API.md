@@ -1,8 +1,32 @@
 # API reference
 
-Import from `timezones`. Every time is a number of seconds in an `i64`: a UTC
+Import from `timezones`. The zone methods use whole seconds in an `i64`. A UTC
 second counts from 1970-01-01 00:00:00 UTC, and a local one from the same
 reading on the local clock. The [guide](docs/README.md) explains both.
+
+## Fractional times (unreleased on `main`)
+
+`Instant` counts from the UTC epoch. `LocalTime` counts from the same
+reading on a local clock, without choosing a time zone or resolving
+a repeated reading. Both types have these operations.
+
+| Call | Result |
+| --- | --- |
+| `new(seconds: i64, nanos: u32)` | The value or `None` if the fraction is at least 1,000,000,000. |
+| `from_ticks(ticks: i64, unit: TickUnit)` | The exact time for any signed count. |
+| `parts()` | The floor second and the nonnegative nanoseconds since it began, as `(i64, u32)`. |
+| `to_ticks(unit: TickUnit)` | The exact count as `Result<i64, TickError>`. |
+| `is_before(&other)` | Strict order within the same type, including the fraction. |
+
+`TickUnit` has `Milliseconds`, `Microseconds` and `Nanoseconds`.
+One nanosecond before the epoch has parts `(-1, 999_999_999)`.
+Writing it as microseconds gives `TickError::Precision` because that would
+discard a fraction. An exact count outside the signed 64-bit range gives
+`TickError::Range`. Precision is checked first.
+
+The [event log example](examples/ticks.rt) keeps the fraction while
+converting a floor second to a local date. Whole-second zone and text
+methods still take no fraction.
 
 ## Zone
 

@@ -2,6 +2,10 @@
 
 ## Unreleased on `main`
 
+- `Instant` and `LocalTime` preserve fractional seconds and convert exact
+  counts of milliseconds, microseconds or nanoseconds. `TickError`
+  distinguishes lost precision from overflow.
+
 - `Zone::read_bounded` checks file size, transition and type counts, and
   abbreviation table sizes before decoding TZif data.
 

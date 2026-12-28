@@ -10,6 +10,7 @@ mod file;
 mod names;
 mod rule;
 mod text;
+mod ticks;
 mod zone;
 
 pub use calendar::{CalendarError, DateTime};
@@ -18,4 +19,5 @@ pub use file::{FileError, FileLimits, ReadError};
 pub use names::zone_names;
 pub use rule::{Day, Daylight, Kind, Rule, RuleError, Switch};
 pub use text::{Stamp, TextError, offset_text, parse_offset};
+pub use ticks::{Instant, LocalTime, TickError, TickUnit};
 pub use zone::{Change, Choice, LocalError, PageError, Zone, ZoneError};
