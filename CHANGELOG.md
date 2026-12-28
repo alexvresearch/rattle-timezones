@@ -2,6 +2,9 @@
 
 ## Unreleased on `main`
 
+- `Zone::read_bounded` checks file size, transition and type counts, and
+  abbreviation table sizes before decoding TZif data.
+
 - `kind_at` and local time conversions now follow recurring switches
   that cross New Year in either direction.
 

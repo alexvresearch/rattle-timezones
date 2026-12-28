@@ -14,7 +14,7 @@ mod zone;
 
 pub use calendar::{CalendarError, DateTime};
 pub use data::release;
-pub use file::FileError;
+pub use file::{FileError, FileLimits, ReadError};
 pub use names::zone_names;
 pub use rule::{Day, Daylight, Kind, Rule, RuleError, Switch};
 pub use text::{Stamp, TextError, offset_text, parse_offset};

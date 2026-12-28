@@ -28,6 +28,29 @@ pub enum FileError {
     Rule,
 }
 
+/// Inclusive limits on the input and the counts in each TZif header.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct FileLimits {
+    /// Size of the whole file, including any trailing rule.
+    pub bytes: usize,
+    /// Number of transition times per block.
+    pub changes: usize,
+    /// Number of local time types per block.
+    pub kinds: usize,
+    /// Bytes in each block's abbreviation table, including terminators.
+    pub names: usize,
+}
+
+/// The first limit exceeded, or the ordinary reader's error.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum ReadError {
+    Bytes,
+    Changes,
+    Kinds,
+    Names,
+    File(FileError),
+}
+
 #[derive(Clone, Copy, Drop)]
 struct Header {
     version: u8,
@@ -177,7 +200,40 @@ fn footer(bytes: &[u8]) -> Result<Option<Rule>, FileError>
     match Rule::parse(rule.as_str()) { Ok(rule) => Ok(Some(rule)), Err(_) => Err(FileError::Rule) }
 }
 
+fn header_excess(it: Header, limits: FileLimits) -> Option<ReadError>
+    ensures { result ≡ specs.header_excess it limits }
+{
+    if it.changes as usize > limits.changes { return Some(ReadError::Changes); }
+    if it.kinds as usize > limits.kinds { return Some(ReadError::Kinds); }
+    if it.names as usize > limits.names { return Some(ReadError::Names); }
+    None
+}
+
+/// Inspect both headers using slices only. Leave malformed headers to read.
+fn file_excess(bytes: &[u8], limits: FileLimits) -> Option<ReadError>
+    ensures { result ≡ specs.file_excess bytes.now limits }
+{
+    if bytes.len() > limits.bytes { return Some(ReadError::Bytes); }
+    let Ok(old) = header(bytes) else { return None; };
+    if let Some(error) = header_excess(old, limits) { return Some(error); }
+    if old.version == 0 { return None; }
+    let rest = after(after(bytes, 44), size(old, 4));
+    let Ok(new) = header(rest) else { return None; };
+    header_excess(new, limits)
+}
+
 impl Zone {
+    /// Check file and block limits before allocating any zone data.
+    pub fn read_bounded(bytes: &[u8], limits: FileLimits) -> Result<Zone, ReadError>
+        ensures { result ≡ specs.read_bounded bytes.now limits }
+    {
+        if let Some(error) = file_excess(bytes, limits) { return Err(error); }
+        match Zone::read(bytes) {
+            Ok(zone) => Ok(zone),
+            Err(error) => Err(ReadError::File(error)),
+        }
+    }
+
     /// Read the bytes of a TZif file, such as those in `/usr/share/zoneinfo`.
     pub fn read(bytes: &[u8]) -> Result<Zone, FileError>
         ensures { result ≡ specs.read_zone bytes.now }

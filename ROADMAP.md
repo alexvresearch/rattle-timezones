@@ -16,6 +16,9 @@ library covers.
 
 ## Unreleased on `main`
 
+[Bounded TZif input](API.md#bounded-tzif-input-unreleased-on-main) checks
+the file size and both headers before decoding newer files.
+
 [`DateTime` calendar arithmetic](API.md#calendar-arithmetic-unreleased-on-main)
 adds months and years and counts the days between dates.
 

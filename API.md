@@ -23,6 +23,28 @@ reading on the local clock. The [guide](docs/README.md) explains both.
 | `zone_names()` | The name of every built-in zone. |
 | `release()` | The release of the IANA database, such as `2026f`. |
 
+### Bounded TZif input (unreleased on `main`)
+
+`Zone::read_bounded(bytes: &[u8], limits: FileLimits)` returns
+`Result<Zone, ReadError>`. Each limit is an inclusive `usize` maximum.
+
+| Field | Applies to | Error when exceeded |
+| --- | --- | --- |
+| `bytes` | The whole input, including any trailing rule | `ReadError::Bytes` |
+| `changes` | Transition count per block | `ReadError::Changes` |
+| `kinds` | Local time type count per block | `ReadError::Kinds` |
+| `names` | Abbreviation table bytes per block, including terminators | `ReadError::Names` |
+
+The reader checks the byte limit first, then each complete header in file
+order, including the compatibility block in newer files. Counts are checked
+in table order before allocating zone data, even if the body is truncated.
+If no limit is exceeded, the result is the same as `Zone::read`, with any
+parse error wrapped in `ReadError::File`. Leap-second files remain unsupported.
+
+The caller already owns the input. Limit how much you read from a stream
+separately. Counts limit the file structures. Copied abbreviations can
+share a source range, so their combined memory use may exceed `names`.
+
 ### Previous change (unreleased on `main`)
 
 `Zone::previous_change(utc)` and `Rule::previous_change(utc)` return the

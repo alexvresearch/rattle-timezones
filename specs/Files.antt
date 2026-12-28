@@ -4,7 +4,7 @@ from Rattle.core.specs.Text.Str use is_utf8
 from Rattle.timezones.specs.Bytes use Text, byte_at
 from Rattle.timezones.specs.Rules use parse_rule, then_ok
 from Rattle.timezones.specs.Zones use zone_of
-from Rattle.timezones.types use file-FileError, file-Header, rule-Kind, rule-Rule, rule-RuleError, zone-Change, zone-Zone, zone-ZoneError
+from Rattle.timezones.types use file-FileError, file-FileLimits, file-ReadError, file-Header, rule-Kind, rule-Rule, rule-RuleError, zone-Change, zone-Zone, zone-ZoneError
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIntegers.Integer use pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
 from native.Bool use eqb, leb, ltb
@@ -110,3 +110,28 @@ newer bytes = then_ok (header bytes) (λ new.
 abbrev pub read_zone : Text → Result zone-Zone file-FileError
 read_zone bytes = then_ok (header bytes) (λ old.
   cond (eqb old.version 0) (block (drop 44 bytes) old 4 None) (newer (drop (size old 4) (drop 44 bytes))))
+
+-- Apply the declared count limits separately to each header.
+abbrev pub header_excess : file-Header → file-FileLimits → Option file-ReadError
+header_excess it limits =
+  cond (ltb limits.changes it.changes) (Some file-ReadError.Changes)
+    (cond (ltb limits.kinds it.kinds) (Some file-ReadError.Kinds)
+      (cond (ltb limits.names it.names) (Some file-ReadError.Names) None))
+
+-- Unreadable headers have no counts to check. The ordinary reader reports them.
+abbrev pub file_excess : Text → file-FileLimits → Option file-ReadError
+file_excess bytes limits = cond (ltb limits.bytes (length bytes)) (Some file-ReadError.Bytes)
+  (elim (header bytes) [
+      Err _ ↦ None
+    | Ok old ↦ elim (header_excess old limits) [
+        Some error ↦ Some error
+      | None ↦ cond (eqb old.version 0) None
+          (elim (header (drop (size old 4) (drop 44 bytes))) [
+              Err _ ↦ None | Ok new ↦ header_excess new limits ]) ] ])
+
+abbrev pub read_bounded : Text → file-FileLimits → Result zone-Zone file-ReadError
+read_bounded bytes limits = elim (file_excess bytes limits) [
+    Some error ↦ Err error
+  | None ↦ elim (read_zone bytes) [
+      Ok zone ↦ Ok zone
+    | Err error ↦ Err (file-ReadError.File error) ] ]

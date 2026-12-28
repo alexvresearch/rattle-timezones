@@ -44,7 +44,12 @@ meetings as a local reading and the zone's name, and convert late.
 ## Your own zones
 
 `Zone::read` takes the bytes of any TZif file, such as those in
-`/usr/share/zoneinfo`. `Rule::parse` reads the notation of the `TZ` variable:
+`/usr/share/zoneinfo`. On `main`, use
+[`Zone::read_bounded`](../API.md#bounded-tzif-input-unreleased-on-main)
+to check input size and record counts before decoding an uploaded file.
+The [tests](../tests/main.rt) show the exact limits for Kathmandu.
+
+`Rule::parse` reads the notation of the `TZ` variable:
 
 | Part of `CET-1CEST,M3.5.0,M10.5.0/3` | Meaning |
 | --- | --- |

@@ -1,8 +1,8 @@
 //! Known answers through the public interface. tools/against_python.py compares every zone.
 
 use timezones::{
-    CalendarError, Change, Choice, DateTime, FileError, Kind, LocalError, PageError, Rule, Stamp, TextError, Zone, ZoneError, offset_text, parse_offset,
-    release, zone_names,
+    CalendarError, Change, Choice, DateTime, FileError, FileLimits, Kind, LocalError, PageError, ReadError,
+    Rule, Stamp, TextError, Zone, ZoneError, offset_text, parse_offset, release, zone_names,
 };
 
 fn seconds(text: &str) -> i64 { DateTime::parse(text).unwrap().seconds().unwrap() }
@@ -333,10 +333,67 @@ fn files() {
     let mut old = b"TZif\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0".to_vec();
     for count in [0u8, 0, 0, 1, 2, 4] { for byte in [0, 0, 0, count] { old.push(byte); } }
     for byte in b"\0\0\x01\0\x01\0\0\x0e\x10\0\0\0\0\0\0\0\x01AB\0\0" { old.push(*byte); }
+    let small = FileLimits { bytes: old.len() - 1, changes: 1, kinds: 2, names: 4 };
+    assert_eq!(Zone::read_bounded(&old, small), Err(ReadError::Bytes));
+    let limits = FileLimits { bytes: old.len(), changes: 1, kinds: 2, names: 4 };
     let zone = Zone::read(&old).unwrap();
+    assert_eq!(Zone::read_bounded(&old, limits).unwrap(), zone);
+    assert_eq!(Zone::read_bounded(&old[..44], limits), Err(ReadError::File(FileError::Truncated)));
+    let mut bad = old.clone();
+    bad[48] = 2;
+    assert_eq!(Zone::read_bounded(&bad, limits), Err(ReadError::File(FileError::Zone(ZoneError::UnknownKind))));
+    bad[31] = 1;
+    assert_eq!(Zone::read_bounded(&bad, limits), Err(ReadError::File(FileError::LeapSeconds)));
     assert_eq!((zone.offset_at(255), zone.offset_at(256)), (3600, 0));
     assert_eq!((zone.kind_at(0).name.as_str(), zone.kind_at(256).name.as_str()), ("AB", "B"));
     for size in 0..old.len() { assert!(Zone::read(&old[..size]).is_err()); }
+}
+
+fn bounded_files() {
+    // The two headers and data of Asia/Kathmandu in the bundled 2026f snapshot.
+    let mut bytes = Vec::new();
+    for counts in [[0u8, 1, 1], [2, 3, 16]] {
+        for byte in b"TZif3" { bytes.push(*byte); }
+        for _ in 0..27 { bytes.push(0); }
+        for count in counts { for byte in [0, 0, 0, count] { bytes.push(byte); } }
+        if counts[0] == 0 { for _ in 0..7 { bytes.push(0); } }
+    }
+    for byte in b"\xff\xff\xff\xff\xa1\xf2}\x84\0\0\0\0\x1e\x180\xa8\x01\x02" { bytes.push(*byte); }
+    for byte in b"\0\0O\xfc\0\0\0\0MX\0\x04\0\0P\xdc\0\x0aLMT\0+0530\0+0545\0\n<+0545>-5:45\n" { bytes.push(*byte); }
+    let exact = FileLimits { bytes: bytes.len(), changes: 2, kinds: 3, names: 16 };
+    let zone = Zone::read_bounded(&bytes, exact).unwrap();
+    assert_eq!(zone, Zone::read(&bytes).unwrap());
+    assert_eq!(zone, Zone::named("Asia/Kathmandu").unwrap());
+    assert_eq!(zone.offset_at(seconds("2026-01-01T00:00:00")), 20700);
+
+    for version in [b'2', b'4'] {
+        let mut copy = bytes.clone();
+        copy[4] = version;
+        copy[55] = version;
+        assert_eq!(Zone::read_bounded(&copy, exact).unwrap(), Zone::read(&copy).unwrap());
+    }
+
+    let mut limits = exact;
+    limits.changes = 1;
+    assert_eq!(Zone::read_bounded(&bytes, limits), Err(ReadError::Changes));
+    limits = exact;
+    limits.kinds = 2;
+    assert_eq!(Zone::read_bounded(&bytes, limits), Err(ReadError::Kinds));
+    limits = exact;
+    limits.names = 15;
+    assert_eq!(Zone::read_bounded(&bytes, limits), Err(ReadError::Names));
+
+    // A declared count over the limit takes priority even without a body.
+    let mut bad = bytes.clone();
+    for i in 32..36 { bad[i] = 255; }
+    assert_eq!(Zone::read_bounded(&bad[..44], exact), Err(ReadError::Changes));
+    bad = bytes.clone();
+    bad[51 + 35] = 3;
+    assert_eq!(Zone::read_bounded(&bad[..95], exact), Err(ReadError::Changes));
+    assert_eq!(Zone::read_bounded(&bytes[..95], exact), Err(ReadError::File(FileError::Truncated)));
+    let rule = bytes.len() - 13;
+    bytes[rule] = b'!';
+    assert_eq!(Zone::read_bounded(&bytes, exact), Err(ReadError::File(FileError::Rule)));
 }
 
 fn main() {
@@ -351,5 +408,6 @@ fn main() {
     zones();
     names();
     files();
+    bounded_files();
     println!("ok");
 }
