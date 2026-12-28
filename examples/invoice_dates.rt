@@ -1,0 +1,13 @@
+//! Normalize invoice dates for a CSV export, keeping failed rows visible.
+use timezones::DatePattern;
+
+fn main() {
+    let input = DatePattern::compile("%d %b %Y").unwrap();
+    let output = DatePattern::compile("%Y-%m-%d").unwrap();
+    for (id, text) in [(31, "26 Dec 2026"), (32, "29 Feb 2027"), (33, "29 Feb 2028")] {
+        match input.parse(text) {
+            Ok(date) => println!("{},{}", id, output.format(date).unwrap()),
+            Err(error) => println!("Review invoice {} ({}) {:?}", id, text, error),
+        }
+    }
+}

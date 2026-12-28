@@ -1,0 +1,213 @@
+//! Fixed-width dates with explicit field order and English month abbreviations.
+use crate::bytes::{after, before, byte_at, spelling};
+use crate::calendar::DateTime;
+use crate::text::{pair, push_pair, push_year, year};
+
+ghost { from Prim.Native.Nat use ◌≤◌ };
+ghost { from RattleGenerated.Prelude use None, Ok, Some, ⊤ };
+ghost { from std.Path use ◌≡◌ };
+
+/// Three directives separated by two literal punctuation or space bytes.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct DatePattern {
+    first: u8,
+    left: u8,
+    middle: u8,
+    right: u8,
+    last: u8,
+}
+
+/// Zero-based byte positions in the pattern (first two) or input.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum PatternError {
+    Unsupported(usize),
+    Conflict(usize),
+    Length(usize),
+    Literal(usize),
+    Field(usize),
+    Invalid(usize),
+}
+
+fn slot(field: u8) -> u8
+    ensures { result ≡ specs.date_slot field }
+{
+    if field == b'b' { b'm' } else { field }
+}
+
+fn directive(bytes: &[u8], at: usize) -> Result<u8, PatternError>
+    requires near { at ≤ 6 }
+    ensures { result ≡ specs.directive bytes.now at }
+{
+    let field = byte_at(bytes, at + 1);
+    if byte_at(bytes, at) == b'%' && (field == b'Y' || field == b'd' || field == b'm' || field == b'b') {
+        Ok(field)
+    } else { Err(PatternError::Unsupported(at)) }
+}
+
+fn delimiter(bytes: &[u8], at: usize) -> Result<u8, PatternError>
+    ensures { result ≡ specs.delimiter bytes.now at }
+{
+    let mark = byte_at(bytes, at);
+    if mark == b' ' || mark == b'-' || mark == b'/' || mark == b'.' {
+        Ok(mark)
+    } else { Err(PatternError::Unsupported(at)) }
+}
+
+fn width(field: u8) -> usize
+    ensures size { result ≡ specs.date_width field }
+    ensures small { result ≤ 4 }
+{
+    if field == b'Y' { 4 } else if field == b'b' { 3 } else { 2 }
+}
+
+fn month_label(n: u8) -> &'static str
+    ensures { result.now ≡ specs.month_label n }
+{
+    if n == 1 { return "Jan"; }
+    if n == 2 { return "Feb"; }
+    if n == 3 { return "Mar"; }
+    if n == 4 { return "Apr"; }
+    if n == 5 { return "May"; }
+    if n == 6 { return "Jun"; }
+    if n == 7 { return "Jul"; }
+    if n == 8 { return "Aug"; }
+    if n == 9 { return "Sep"; }
+    if n == 10 { return "Oct"; }
+    if n == 11 { return "Nov"; }
+    if n == 12 { return "Dec"; }
+    ""
+}
+
+fn month_index(text: &str) -> u8
+    ensures { result ≡ specs.month_index text.now }
+{
+    if text == month_label(1) { return 1; }
+    if text == month_label(2) { return 2; }
+    if text == month_label(3) { return 3; }
+    if text == month_label(4) { return 4; }
+    if text == month_label(5) { return 5; }
+    if text == month_label(6) { return 6; }
+    if text == month_label(7) { return 7; }
+    if text == month_label(8) { return 8; }
+    if text == month_label(9) { return 9; }
+    if text == month_label(10) { return 10; }
+    if text == month_label(11) { return 11; }
+    if text == month_label(12) { return 12; }
+    0
+}
+
+fn number(bytes: &[u8], at: usize) -> Result<u8, PatternError>
+    requires near { at ≤ 10 }
+    ensures { result ≡ specs.date_number bytes.now at }
+{
+    match pair(bytes, at) { Ok(n) => Ok(n), Err(_) => Err(PatternError::Field(at)) }
+}
+
+fn read_year(bytes: &[u8], at: usize) -> Result<i64, PatternError>
+    ensures { result ≡ specs.date_year bytes.now at }
+{
+    match year(before(after(bytes, at), 4)) { Ok(n) => Ok(n), Err(_) => Err(PatternError::Field(at)) }
+}
+
+fn field_text(field: u8, it: DateTime) -> String
+    ensures { result ≡ specs.render_field field it }
+{
+    let mut text = String::new();
+    if field == b'Y' { push_year(&mut text, it.year); }
+    else if field == b'b' { text.push_str(month_label(it.month)); }
+    else {
+        let n = if field == b'm' { it.month } else { it.day };
+        push_pair(&mut text, (n % 100) as u64);
+    }
+    text
+}
+
+impl DatePattern {
+    /// Compile %Y, %d and one of %m or %b in any order. Separate with space, -, / or dot.
+    pub fn compile(pattern: &str) -> Result<DatePattern, PatternError>
+        ensures { result ≡ specs.compile_date pattern.now }
+    {
+        let bytes = pattern.as_bytes();
+        let first = directive(bytes, 0)?;
+        let left = delimiter(bytes, 2)?;
+        let middle = directive(bytes, 3)?;
+        if slot(first) == slot(middle) { return Err(PatternError::Conflict(3)); }
+        let right = delimiter(bytes, 5)?;
+        let last = directive(bytes, 6)?;
+        if slot(first) == slot(last) || slot(middle) == slot(last) { return Err(PatternError::Conflict(6)); }
+        if bytes.len() != 8 { return Err(PatternError::Unsupported(8)); }
+        Ok(DatePattern { first, left, middle, right, last })
+    }
+
+    fn position(&self, field: u8) -> usize
+        ensures value { result ≡ specs.field_pos self.now field }
+        ensures near { result ≤ 10 }
+    {
+        if slot(self.first) == field { return 0; }
+        if slot(self.middle) == field { return width(self.first) + 1; }
+        width(self.first) + width(self.middle) + 2
+    }
+
+    fn month(&self, bytes: &[u8], at: usize) -> Result<u8, PatternError>
+        requires near { at ≤ 10 }
+        ensures { result ≡ specs.date_month self.now bytes.now at }
+    {
+        if self.first == b'b' || self.middle == b'b' || self.last == b'b' {
+            let n = month_index(spelling(before(after(bytes, at), 3)).as_str());
+            if n == 0 { return Err(PatternError::Field(at)); }
+            return Ok(n);
+        }
+        number(bytes, at)
+    }
+
+    fn assemble(&self, bytes: &[u8]) -> Result<DateTime, PatternError>
+        ensures { result ≡ specs.assemble_date self.now bytes.now }
+    {
+        let m = self.position(b'm');
+        let d = self.position(b'd');
+        let y = read_year(bytes, self.position(b'Y'))?;
+        let month = self.month(bytes, m)?;
+        if month < 1 || month > 12 { return Err(PatternError::Invalid(m)); }
+        let day = number(bytes, d)?;
+        DateTime::new(y, month, day, 0, 0, 0).ok_or(PatternError::Invalid(d))
+    }
+
+    /// Return the date at midnight without a zone.
+    pub fn parse(&self, text: &str) -> Result<DateTime, PatternError>
+        ensures { result ≡ specs.read_date self.now text.now }
+    {
+        let bytes = text.as_bytes();
+        let a = width(self.first);
+        let b = a + 1 + width(self.middle);
+        let size = b + 1 + width(self.last);
+        if bytes.len() < size { return Err(PatternError::Length(bytes.len())); }
+        if bytes.len() > size { return Err(PatternError::Length(size)); }
+        if byte_at(bytes, a) != self.left { return Err(PatternError::Literal(a)); }
+        if byte_at(bytes, b) != self.right { return Err(PatternError::Literal(b)); }
+        self.assemble(bytes)
+    }
+
+    fn render(&self, it: DateTime) -> String
+        ensures { result ≡ specs.render_date self.now it }
+    {
+        let mut text = field_text(self.first, it);
+        text.push((self.left % 128) as char);
+        text.push_str(field_text(self.middle, it).as_str());
+        text.push((self.right % 128) as char);
+        text.push_str(field_text(self.last, it).as_str());
+        text
+    }
+
+    /// Only write dates that parse back exactly, including the time of day.
+    pub fn format(&self, it: DateTime) -> Option<String>
+        ensures value { result ≡ specs.write_date self.now it }
+        ensures same { elim result [ None ↦ ⊤ | Some bytes ↦ specs.read_date self.now bytes ≡ Ok it ] }
+    {
+        let text = self.render(it);
+        let Ok(found) = self.parse(text.as_str()) else { return None; };
+        if it.year == found.year && it.month == found.month && it.day == found.day
+            && it.hour == found.hour && it.minute == found.minute && it.second == found.second {
+            Some(text)
+        } else { None }
+    }
+}

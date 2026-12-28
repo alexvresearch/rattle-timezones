@@ -245,6 +245,48 @@ outside those years. With no eligible switch, the rule uses standard time.
 | `DateTime::parse(text)` | Read `2026-12-26T18:30:00`. |
 | `to_text()` | Write the same form. |
 
+### Date patterns (unreleased on `main`)
+
+Compile a date pattern once and reuse it for each row. The
+[invoice example](examples/invoice_dates.rt) converts dates such as
+`26 Dec 2026` to `2026-12-26` and reports invalid rows.
+
+```rust
+let input = DatePattern::compile("%d %b %Y").unwrap();
+let output = DatePattern::compile("%Y-%m-%d").unwrap();
+let date = input.parse("26 Dec 2026").unwrap();
+assert_eq!(output.format(date).unwrap().as_str(), "2026-12-26");
+```
+
+Use exactly three directives in any order, with one literal space,
+`-`, `/` or `.` between each pair. The two separators may differ.
+Each field must occur once. Numeric fields use ASCII digits.
+
+| Field | Directive | Input |
+| --- | --- | --- |
+| Year | `%Y` | Four digits, 0000–9999 |
+| Month | `%m` or `%b` | Two digits, 01–12, or exactly Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec |
+| Day | `%d` | Two digits, 01 through the last day of the month |
+
+`DatePattern::compile(pattern)` returns `Result<DatePattern, PatternError>`.
+`pattern.parse(text)` returns `Result<DateTime, PatternError>` at midnight,
+without a time zone. `pattern.format(date)` returns `Option<String>` and
+checks the result by parsing it back. An invalid date, a year outside
+the four-digit range or a time other than midnight gives `None`.
+
+Every error carries a zero-based byte position. Compilation checks the
+pattern from left to right. Parsing checks length, literals, then year,
+month and day, in that order.
+
+| `PatternError` | Position |
+| --- | --- |
+| `Unsupported` | Missing or unsupported directive or separator, or first extra pattern byte |
+| `Conflict` | Start of a repeated directive, including a second month in another form |
+| `Length` | End of short input or first extra byte |
+| `Literal` | Mismatched separator |
+| `Field` | Start of malformed digits or unknown month name |
+| `Invalid` | Start of the out-of-range month or impossible day |
+
 ### Calendar arithmetic (unreleased on `main`)
 
 | Call | Result |

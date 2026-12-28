@@ -4,6 +4,7 @@ pub mod Calendar
 pub mod Fractions
 pub mod Files
 pub mod Names
+pub mod Patterns
 pub mod Rules
 pub mod Ticks
 pub mod Texts
@@ -20,3 +21,4 @@ pub from Rattle.timezones.specs.Ticks use *
 pub from Rattle.timezones.specs.Batches use *
 pub from Rattle.timezones.specs.Fractions use *
 pub from Rattle.timezones.specs.Zoned use *
+pub from Rattle.timezones.specs.Patterns use *

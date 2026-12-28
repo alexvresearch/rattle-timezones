@@ -2,6 +2,9 @@
 
 ## Unreleased on `main`
 
+- `DatePattern` reads and writes dates with fixed-width numbers, abbreviated
+  English months and literal separators. Errors include byte positions.
+
 - `Instant::to_zoned_text` writes the local reading, offset and bracketed
   zone name when all three can be represented exactly.
 

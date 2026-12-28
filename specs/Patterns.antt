@@ -1,0 +1,138 @@
+-- Every directive has a fixed width. Month alternatives share one slot.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌
+from Rattle.core.specs.Traits.Cmp use text_eq
+from Rattle.timezones.specs.Bytes use Text, byte_at, spelling
+from Rattle.timezones.specs.Calendar use checked
+from Rattle.timezones.specs.Rules use then_ok
+from Rattle.timezones.specs.Texts use pair, two_digits, year, year_text
+from Rattle.timezones.types use calendar-DateTime, pattern-DatePattern, pattern-PatternError
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIntegers.Integer use eqb_ℤ, ℤ
+from native.Bool use eqb, ltb
+from native.List use drop, length, take
+from std.Bool use cond, not, ◌&&◌, ◌||◌
+from std.List use [], ◌++◌, ◌∷◌
+
+abbrev pub PatternResult : Type 0 → Type 0
+PatternResult A = Result A pattern-PatternError
+
+abbrev pub date_slot : ℕ → ℕ
+date_slot field = cond (eqb field 98) 109 field
+
+abbrev pub directive : Text → ℕ → PatternResult ℕ
+directive bytes at =
+  let field = byte_at bytes (at + 1) in
+  cond (eqb (byte_at bytes at) 37 && (eqb field 89 || eqb field 100 || eqb field 109 || eqb field 98))
+    (Ok field) (Err (pattern-PatternError.Unsupported at))
+
+abbrev pub delimiter : Text → ℕ → PatternResult ℕ
+delimiter bytes at =
+  let mark = byte_at bytes at in
+  cond (eqb mark 32 || eqb mark 45 || eqb mark 47 || eqb mark 46)
+    (Ok mark) (Err (pattern-PatternError.Unsupported at))
+
+abbrev pub last_date_field : Text → ℕ → ℕ → ℕ → ℕ → ℕ → PatternResult pattern-DatePattern
+last_date_field bytes a x b y c =
+  cond (eqb (date_slot a) (date_slot c) || eqb (date_slot b) (date_slot c))
+    (Err (pattern-PatternError.Conflict 6))
+    (cond (eqb (length bytes) 8) (Ok (record { first = a; left = x; middle = b; right = y; last = c }))
+      (Err (pattern-PatternError.Unsupported 8)))
+
+abbrev pub compile_date : Text → PatternResult pattern-DatePattern
+compile_date bytes =
+  then_ok (directive bytes 0) (λ a. then_ok (delimiter bytes 2) (λ x. then_ok (directive bytes 3) (λ b.
+    cond (eqb (date_slot a) (date_slot b)) (Err (pattern-PatternError.Conflict 3))
+      (then_ok (delimiter bytes 5) (λ y. then_ok (directive bytes 6) (λ c. last_date_field bytes a x b y c))))))
+
+abbrev pub date_width : ℕ → ℕ
+date_width field = cond (eqb field 89) 4 (cond (eqb field 98) 3 2)
+
+abbrev pub field_pos : pattern-DatePattern → ℕ → ℕ
+field_pos p slot = cond (eqb (date_slot p.first) slot) 0
+  (cond (eqb (date_slot p.middle) slot) (date_width p.first + 1) (date_width p.first + date_width p.middle + 2))
+
+abbrev pub month_label : ℕ → Text
+month_label n =
+  cond (eqb n 1) [ 74, 97, 110 ] (
+  cond (eqb n 2) [ 70, 101, 98 ] (
+  cond (eqb n 3) [ 77, 97, 114 ] (
+  cond (eqb n 4) [ 65, 112, 114 ] (
+  cond (eqb n 5) [ 77, 97, 121 ] (
+  cond (eqb n 6) [ 74, 117, 110 ] (
+  cond (eqb n 7) [ 74, 117, 108 ] (
+  cond (eqb n 8) [ 65, 117, 103 ] (
+  cond (eqb n 9) [ 83, 101, 112 ] (
+  cond (eqb n 10) [ 79, 99, 116 ] (
+  cond (eqb n 11) [ 78, 111, 118 ] (
+  cond (eqb n 12) [ 68, 101, 99 ] ([]))))))))))))
+
+abbrev pub month_index : Text → ℕ
+month_index text =
+  cond (text_eq text (month_label 1)) 1 (
+  cond (text_eq text (month_label 2)) 2 (
+  cond (text_eq text (month_label 3)) 3 (
+  cond (text_eq text (month_label 4)) 4 (
+  cond (text_eq text (month_label 5)) 5 (
+  cond (text_eq text (month_label 6)) 6 (
+  cond (text_eq text (month_label 7)) 7 (
+  cond (text_eq text (month_label 8)) 8 (
+  cond (text_eq text (month_label 9)) 9 (
+  cond (text_eq text (month_label 10)) 10 (
+  cond (text_eq text (month_label 11)) 11 (
+  cond (text_eq text (month_label 12)) 12 (0))))))))))))
+
+abbrev pub date_number : Text → ℕ → PatternResult ℕ
+date_number bytes at = elim (pair bytes at) [
+    Err _ ↦ Err (pattern-PatternError.Field at)
+  | Ok n ↦ Ok n ]
+
+abbrev pub date_month : pattern-DatePattern → Text → ℕ → PatternResult ℕ
+date_month p bytes at =
+  cond (eqb p.first 98 || eqb p.middle 98 || eqb p.last 98)
+    (let n = month_index (spelling (take 3 (drop at bytes))) in
+      cond (eqb n 0) (Err (pattern-PatternError.Field at)) (Ok n))
+    (date_number bytes at)
+
+abbrev pub date_year : Text → ℕ → PatternResult ℤ
+date_year bytes at = elim (year (take 4 (drop at bytes))) [
+    Err _ ↦ Err (pattern-PatternError.Field at)
+  | Ok n ↦ Ok n ]
+
+abbrev pub assemble_date : pattern-DatePattern → Text → PatternResult calendar-DateTime
+assemble_date p bytes =
+  let m = field_pos p 109 in
+  let d = field_pos p 100 in
+  then_ok (date_year bytes (field_pos p 89)) (λ y. then_ok (date_month p bytes m) (λ month.
+    cond (ltb month 1 || ltb 12 month) (Err (pattern-PatternError.Invalid m))
+      (then_ok (date_number bytes d) (λ day.
+        elim (checked (record { year = y; month = month; day = day; hour = 0; minute = 0; second = 0 })) [
+            Some it ↦ Ok it
+          | None ↦ Err (pattern-PatternError.Invalid d) ]))))
+
+abbrev pub read_date : pattern-DatePattern → Text → PatternResult calendar-DateTime
+read_date p bytes =
+  let a = date_width p.first in
+  let b = a + 1 + date_width p.middle in
+  let size = b + 1 + date_width p.last in
+  cond (ltb (length bytes) size) (Err (pattern-PatternError.Length (length bytes)))
+    (cond (ltb size (length bytes)) (Err (pattern-PatternError.Length size))
+      (cond (not (eqb (byte_at bytes a) p.left)) (Err (pattern-PatternError.Literal a))
+        (cond (not (eqb (byte_at bytes b) p.right)) (Err (pattern-PatternError.Literal b))
+          (assemble_date p bytes))))
+
+abbrev pub render_field : ℕ → calendar-DateTime → Text
+render_field field it = cond (eqb field 89) (year_text it.year)
+  (cond (eqb field 98) (month_label it.month)
+    (two_digits ((cond (eqb field 109) it.month it.day) % 100)))
+
+abbrev pub render_date : pattern-DatePattern → calendar-DateTime → Text
+render_date p it = render_field p.first it ++ [ p.left % 128 ] ++ render_field p.middle it
+  ++ [ p.right % 128 ] ++ render_field p.last it
+
+abbrev pub write_date : pattern-DatePattern → calendar-DateTime → Option Text
+write_date p it =
+  let text = render_date p it in
+  elim (read_date p text) [
+    Err _ ↦ None
+  | Ok found ↦ cond (eqb_ℤ it.year found.year && eqb it.month found.month && eqb it.day found.day
+      && eqb it.hour found.hour && eqb it.minute found.minute && eqb it.second found.second) (Some text) None ]

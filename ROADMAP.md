@@ -29,6 +29,9 @@ aligned results or the first failing row.
 [Bounded TZif input](API.md#bounded-tzif-input-unreleased-on-main) checks
 the file size and both headers before decoding newer files.
 
+[Date patterns](API.md#date-patterns-unreleased-on-main) read and write dates
+such as `26 Dec 2026` using three fields and literal separators.
+
 [`DateTime` calendar arithmetic](API.md#calendar-arithmetic-unreleased-on-main)
 adds months and years and counts the days between dates.
 
@@ -42,8 +45,7 @@ also apply switches across New Year when selecting the offset and abbreviation.
 ## Next
 
 1. A zone for timestamp columns in [DataFrame](https://github.com/alexvresearch/rattle-dataframe).
-2. Dates in other patterns, such as `26 Dec 2026`.
-3. Read and write bracketed zone names at whole-second precision.
+2. Read and write bracketed zone names at whole-second precision.
 
 ## Updates of the database
 

@@ -1,7 +1,7 @@
 //! Known answers through the public interface. tools/against_python.py compares every zone.
 
 use timezones::{
-    BatchError, CalendarError, Change, Choice, DateTime, FileError, FileLimits, Instant, Kind, LocalError, LocalTime, PageError,
+    BatchError, CalendarError, Change, Choice, DatePattern, DateTime, FileError, FileLimits, Instant, Kind, LocalError, LocalTime, PageError, PatternError,
     ReadError, Rule, Stamp, TextError, TickError, TickUnit, Zone, ZoneError, ZonedError, ZonedStamp,
     offset_text, parse_offset, release, zone_names,
 };
@@ -639,7 +639,75 @@ fn write_zoned_stamps() {
     assert_eq!(Instant::new(i64::MAX, 0).unwrap().to_zoned_text("Asia/Tokyo", ms), None);
 }
 
+fn date_patterns() {
+    let invoice = DatePattern::compile("%d %b %Y").unwrap();
+    let day = invoice.parse("26 Dec 2026").unwrap();
+    assert_eq!(day, DateTime::new(2026, 12, 26, 0, 0, 0).unwrap());
+    assert_eq!(invoice.format(day).unwrap().as_str(), "26 Dec 2026");
+    // Python datetime.date(2000, month, 29).strftime(pattern) in the C locale.
+    for (pattern, text, month) in [
+        ("%d-%m-%Y", "29-01-2000", 1),
+        ("%d-%b-%Y", "29-Jan-2000", 1),
+        ("%d.%Y.%m", "29.2000.02", 2),
+        ("%d.%Y.%b", "29.2000.Feb", 2),
+        ("%m %d %Y", "03 29 2000", 3),
+        ("%b %d %Y", "Mar 29 2000", 3),
+        ("%m/%Y/%d", "04/2000/29", 4),
+        ("%b/%Y/%d", "Apr/2000/29", 4),
+        ("%Y-%d-%m", "2000-29-05", 5),
+        ("%Y-%d-%b", "2000-29-May", 5),
+        ("%Y.%m.%d", "2000.06.29", 6),
+        ("%Y.%b.%d", "2000.Jun.29", 6),
+        ("%d %b %Y", "29 Jul 2000", 7),
+        ("%d %m %Y", "29 07 2000", 7),
+        ("%d/%Y/%b", "29/2000/Aug", 8),
+        ("%d/%Y/%m", "29/2000/08", 8),
+        ("%b-%d-%Y", "Sep-29-2000", 9),
+        ("%m-%d-%Y", "09-29-2000", 9),
+        ("%b.%Y.%d", "Oct.2000.29", 10),
+        ("%m.%Y.%d", "10.2000.29", 10),
+        ("%Y %d %b", "2000 29 Nov", 11),
+        ("%Y %d %m", "2000 29 11", 11),
+        ("%Y/%b/%d", "2000/Dec/29", 12),
+        ("%Y/%m/%d", "2000/12/29", 12),
+    ] {
+        let compiled = DatePattern::compile(pattern).unwrap();
+        let date = DateTime::new(2000, month, 29, 0, 0, 0).unwrap();
+        assert_eq!(compiled.parse(text), Ok(date));
+        assert_eq!(compiled.format(date).unwrap().as_str(), text);
+    }
+    assert_eq!(DatePattern::compile("%d %d %Y"), Err(PatternError::Conflict(3)));
+    assert_eq!(DatePattern::compile("%b-%Y-%m"), Err(PatternError::Conflict(6)));
+    assert_eq!(DatePattern::compile("%d %B %Y"), Err(PatternError::Unsupported(3)));
+    assert_eq!(DatePattern::compile("%d%m%Y"), Err(PatternError::Unsupported(2)));
+    assert_eq!(DatePattern::compile("%d/%m"), Err(PatternError::Unsupported(5)));
+    assert_eq!(DatePattern::compile("%d/%m/%Y "), Err(PatternError::Unsupported(8)));
+    assert_eq!(invoice.parse("26 dec 2026"), Err(PatternError::Field(3)));
+    assert_eq!(invoice.parse("26 DÉ 2026"), Err(PatternError::Field(3)));
+    assert_eq!(invoice.parse("26 Dec 202x"), Err(PatternError::Field(7)));
+    assert_eq!(invoice.parse("26-Dec-2026"), Err(PatternError::Literal(2)));
+    assert_eq!(invoice.parse("26 Dec-2026"), Err(PatternError::Literal(6)));
+    assert_eq!(invoice.parse("26 Dec 202"), Err(PatternError::Length(10)));
+    assert_eq!(invoice.parse("26 Dec 2026 "), Err(PatternError::Length(11)));
+    assert_eq!(invoice.parse("29 Feb 1900"), Err(PatternError::Invalid(0)));
+    assert_eq!(invoice.parse("29 Feb 2100"), Err(PatternError::Invalid(0)));
+    assert_eq!(invoice.parse("29 Feb 2400"), Ok(DateTime::new(2400, 2, 29, 0, 0, 0).unwrap()));
+    let iso = DatePattern::compile("%Y-%m-%d").unwrap();
+    assert_eq!(iso.parse("2026-00-01"), Err(PatternError::Invalid(5)));
+    assert_eq!(iso.parse("2026-13-01"), Err(PatternError::Invalid(5)));
+    assert_eq!(iso.parse("2026-04-31"), Err(PatternError::Invalid(8)));
+    assert_eq!(iso.parse("2026-04-0x"), Err(PatternError::Field(8)));
+    for text in ["0000-02-29", "9999-12-31"] {
+        assert_eq!(iso.format(iso.parse(text).unwrap()).unwrap().as_str(), text);
+    }
+    assert_eq!(iso.format(DateTime::new(2026, 1, 1, 0, 0, 1).unwrap()), None);
+    assert_eq!(iso.format(DateTime::new(-1, 1, 1, 0, 0, 0).unwrap()), None);
+    assert_eq!(iso.format(DateTime::new(10000, 1, 1, 0, 0, 0).unwrap()), None);
+    assert_eq!(iso.format(DateTime { year: 2001, month: 2, day: 29, hour: 0, minute: 0, second: 0 }), None);
+}
+
 fn main() {
+    date_patterns();
     write_zoned_stamps();
     zoned_stamps();
     fractional_text();

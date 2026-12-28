@@ -37,7 +37,7 @@ fn digits(bytes: &[u8]) -> Result<u64, TextError>
 }
 
 /// Exactly two digits at a place.
-fn pair(bytes: &[u8], at: usize) -> Result<u8, TextError>
+pub(crate) fn pair(bytes: &[u8], at: usize) -> Result<u8, TextError>
     requires near { at ≤ 100 }
     ensures value { result ≡ specs.pair bytes.now at }
     ensures small { elim result [ Ok it ↦ it ≤ 99 | Err _ ↦ ⊤ ] }
@@ -49,7 +49,7 @@ fn pair(bytes: &[u8], at: usize) -> Result<u8, TextError>
 }
 
 /// Four digits, or a sign and 5 to 12 digits.
-fn year(bytes: &[u8]) -> Result<i64, TextError>
+pub(crate) fn year(bytes: &[u8]) -> Result<i64, TextError>
     ensures { result ≡ specs.year bytes.now }
 {
     if bytes.len() == 4 { return Ok(digits(bytes)? as i64); }
@@ -111,7 +111,7 @@ fn push_digit(text: &mut String, value: u64)
     text.push((b'0' + value as u8) as char);
 }
 
-fn push_pair(text: &mut String, value: u64)
+pub(crate) fn push_pair(text: &mut String, value: u64)
     requires pair { value ≤ 99 }
     ensures { text.new ≡ text.old ++ specs.two_digits value }
 {
@@ -180,7 +180,7 @@ impl Stamp {
 }
 
 /// Four digits, or a sign and at least five.
-fn push_year(text: &mut String, year: i64)
+pub(crate) fn push_year(text: &mut String, year: i64)
     ensures { text.new ≡ text.old ++ specs.year_text year }
 {
     if year >= 0 && year <= 9999 {
