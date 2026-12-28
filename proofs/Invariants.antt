@@ -59,6 +59,12 @@ zone-impl-Zone-instants = record {
     ≡ specs.instants now.self.now now.local now.self.now.offsets;
 }
 
+abbrev pub ticks-impl-LocalTime-instants : goal.ticks-impl-LocalTime-instants-given {0}
+ticks-impl-LocalTime-instants = record {
+  loop-second = λ now. now.output ++ specs.with_fraction now.self.now.nanos now.second-iterator
+    ≡ specs.instants_in now.self.now now.zone.now;
+}
+
 abbrev pub file-end_of : goal.file-end_of-given {0}
 file-end_of = record {
   loop-byte = λ now. record {

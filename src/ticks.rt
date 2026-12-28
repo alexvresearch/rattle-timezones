@@ -1,5 +1,7 @@
 //! Fractional UTC instants and local clock readings at nanosecond resolution.
 
+use crate::zone::{Choice, LocalError, Zone};
+
 ghost { from RattleIntegers.Integer use ltb_ℤ };
 ghost { from std.Path use ◌≡◌ };
 
@@ -101,6 +103,14 @@ impl Instant {
         ensures { result ≡ specs.to_ticks unit self.now.seconds self.now.nanos }
     { join_ticks(self.seconds, self.nanos, unit) }
 
+    /// The local reading at this instant, or None on whole-second overflow.
+    pub fn to_local(&self, zone: &Zone) -> Option<LocalTime>
+        ensures { result ≡ specs.local_in self.now zone.now }
+    {
+        let Some(seconds) = zone.to_local(self.seconds) else { return None; };
+        Some(LocalTime { seconds, nanos: self.nanos })
+    }
+
     pub fn is_before(&self, other: &Instant) -> bool
         ensures { result ≡ ltb_ℤ (specs.nanoseconds_of self.now.seconds self.now.nanos) (specs.nanoseconds_of other.now.seconds other.now.nanos) }
     { total_nanos(self.seconds, self.nanos) < total_nanos(other.seconds, other.nanos) }
@@ -129,6 +139,26 @@ impl LocalTime {
     pub fn to_ticks(&self, unit: TickUnit) -> Result<i64, TickError>
         ensures { result ≡ specs.to_ticks unit self.now.seconds self.now.nanos }
     { join_ticks(self.seconds, self.nanos, unit) }
+
+    /// Every matching UTC instant, in strictly increasing order.
+    pub fn instants(&self, zone: &Zone) -> Vec<Instant>
+        ensures { result ≡ specs.instants_in self.now zone.now }
+    {
+        let matches = zone.instants(self.seconds);
+        let mut output = Vec::with_capacity(matches.len());
+        for second in &matches {
+            output.push(Instant { seconds: *second, nanos: self.nanos });
+        }
+        output
+    }
+
+    /// Resolve a repeated or skipped time without changing the fraction.
+    pub fn to_utc(&self, zone: &Zone, choice: Choice) -> Result<Instant, LocalError>
+        ensures { result ≡ specs.resolve_in self.now zone.now choice }
+    {
+        let seconds = zone.to_utc(self.seconds, choice)?;
+        Ok(Instant { seconds, nanos: self.nanos })
+    }
 
     pub fn is_before(&self, other: &LocalTime) -> bool
         ensures { result ≡ ltb_ℤ (specs.nanoseconds_of self.now.seconds self.now.nanos) (specs.nanoseconds_of other.now.seconds other.now.nanos) }

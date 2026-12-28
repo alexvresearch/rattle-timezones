@@ -2,6 +2,9 @@
 
 ## Unreleased on `main`
 
+- `Instant::to_local`, `LocalTime::instants` and `LocalTime::to_utc`
+  preserve nanoseconds across clock changes and all three resolution choices.
+
 - `Instant` and `LocalTime` preserve fractional seconds and convert exact
   counts of milliseconds, microseconds or nanoseconds. `TickError`
   distinguishes lost precision from overflow.

@@ -2,11 +2,14 @@
 -- uniquely describe the input even for negative ticks.
 from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌, ◌<◌
 from Rattle.timezones.specs.Calendar use in_word
-from Rattle.timezones.types use ticks-Instant, ticks-LocalTime, ticks-TickError, ticks-TickUnit
+from Rattle.timezones.specs.Rules use in_i64
+from Rattle.timezones.specs.Zones use instants, offset_at, to_utc
+from Rattle.timezones.types use zone-Choice, zone-LocalError, zone-Zone, ticks-Instant, ticks-LocalTime, ticks-TickError, ticks-TickUnit
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIntegers.Integer use ltb_ℤ, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌
 from native.Bool use eqb, ltb
 from std.Bool use cond
+from std.List use List, [], ◌∷◌
 from std.Path use ◌≡◌
 
 abbrev pub nanoseconds_of : ℤ → ℕ → ℤ
@@ -36,3 +39,22 @@ to_ticks ticks-TickUnit.Milliseconds seconds nanos =
 to_ticks ticks-TickUnit.Microseconds seconds nanos =
   cond (eqb (nanos % 1000) 0) (checked_ticks (seconds *ℤ pos 1000000 +ℤ pos (nanos / 1000))) (Err ticks-TickError.Precision)
 to_ticks ticks-TickUnit.Nanoseconds seconds nanos = checked_ticks (nanoseconds_of seconds nanos)
+
+-- Zone offsets are whole seconds. Every successful conversion keeps the fraction.
+abbrev pub local_in : ticks-Instant → zone-Zone → Option ticks-LocalTime
+local_in it zone = elim (in_i64 (it.seconds +ℤ offset_at zone it.seconds)) [
+    None ↦ None
+  | Some local ↦ Some (record { seconds = local; nanos = it.nanos }) ]
+
+abbrev pub with_fraction : ℕ → List ℤ → List ticks-Instant
+with_fraction _ [] = []
+with_fraction nanos (utc ∷ rest) = (record { seconds = utc; nanos = nanos }) ∷ with_fraction nanos rest
+
+-- Map the entire ordered inverse, including zones with more than two matches.
+abbrev pub instants_in : ticks-LocalTime → zone-Zone → List ticks-Instant
+instants_in it zone = with_fraction it.nanos (instants zone it.seconds zone.offsets)
+
+abbrev pub resolve_in : ticks-LocalTime → zone-Zone → zone-Choice → Result ticks-Instant zone-LocalError
+resolve_in it zone choice = elim (to_utc zone it.seconds choice) [
+    Err error ↦ Err error
+  | Ok utc ↦ Ok (record { seconds = utc; nanos = it.nanos }) ]

@@ -24,9 +24,19 @@ Writing it as microseconds gives `TickError::Precision` because that would
 discard a fraction. An exact count outside the signed 64-bit range gives
 `TickError::Range`. Precision is checked first.
 
-The [event log example](examples/ticks.rt) keeps the fraction while
-converting a floor second to a local date. Whole-second zone and text
-methods still take no fraction.
+### Zone conversion
+
+| Call | Result |
+| --- | --- |
+| `instant.to_local(&zone)` | `Some(LocalTime)`, or `None` on whole-second overflow. |
+| `local.instants(&zone)` | A `Vec<Instant>` of all matching instants, in increasing order. Empty for a skipped reading. |
+| `local.to_utc(&zone, choice)` | `Result<Instant, LocalError>` with the same [choice policies](#choice) as whole seconds. |
+
+Offsets change on whole seconds. Each conversion uses the floor second
+and keeps the nanoseconds, including when a choice moves a skipped reading
+forward or backward. A repeated reading can have more than two matches.
+The [event log example](examples/ticks.rt) converts nanosecond timestamps
+to Tokyo time and back. Text parsing and formatting still use whole seconds.
 
 ## Zone
 

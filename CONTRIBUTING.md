@@ -35,7 +35,7 @@ bad indices, integer overflow, endless loops and panics.
 | Part | What is proved |
 | --- | --- |
 | [Zones](specs/Zones.antt) | `instants` returns every UTC second at which the clock shows a reading, no other second, and each one once in order. The binary search finds the change in effect |
-| [Ticks](specs/Ticks.antt) | Signed tick counts split into floor seconds and normalized nanoseconds. Comparisons and checked conversions include the fraction. |
+| [Ticks](specs/Ticks.antt) | Signed tick counts split into floor seconds and normalized nanoseconds. Zone conversions keep the fraction on every match and preserve the order of the whole-second results. |
 | [Calendar](specs/Calendar.antt) | `DateTime::at` gives a valid date and time for every `i64`, whose seconds are that number again |
 | [Rules](specs/Rules.antt) | Which of the latest scheduled start and end determines the kind of time, including ties |
 | [Files](specs/Files.antt) | The bytes of a TZif file to a zone, with each error |
