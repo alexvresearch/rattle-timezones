@@ -2,6 +2,9 @@
 
 ## Unreleased on `main`
 
+- `kind_at` and local time conversions now follow recurring switches
+  that cross New Year in either direction.
+
 - `Rule::next_change`, `Zone::next_change` and change reports now include
   switches from the previous December that occur in January.
 

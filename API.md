@@ -57,8 +57,8 @@ two years after the query's standard year. This catches a December switch
 that falls in January. For example, `AAA0BBB,J365/25,J365/27` schedules
 switches at 01:00 and 02:00 UTC on January 1. Manually built rules with
 fields outside the parser's ranges can move switches beyond this window.
-These searches report scheduled times. `kind_at` still evaluates only
-the query's standard year and can miss the effect of a switch across New Year.
+For that rule, `kind_at` now returns `BBB` from 01:00 up to 02:00 UTC
+and `AAA` on either side of that hour.
 
 ### Choice
 
@@ -85,6 +85,13 @@ saving time, and `name` is the abbreviation, such as `CEST`.
 
 `start` and `end` are each a `Switch` with a `day` and a `time` in seconds after
 midnight. `Day` is `Week { month, week, weekday }`, `Julian(day)` or `Ordinal(day)`.
+
+On `main`, `kind_at` selects the latest start or end at or before the
+query. If both happen at the same instant, the start wins. This keeps
+daylight time in effect for all-year rules. The search covers the two
+preceding standard years, the current one and the following one.
+Manually constructed switches outside the parser's ranges can fall
+outside those years. With no eligible switch, the rule uses standard time.
 
 ## DateTime
 

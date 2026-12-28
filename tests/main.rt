@@ -187,17 +187,31 @@ fn history() {
     // switches can also be ahead of a query at midnight on January 1.
     let early = Rule::parse("AAA0BBB,0/-2,200").unwrap();
     assert_eq!(early.previous_change(january - 1), Some(january - 7200));
+    assert!(!early.kind_at(january - 7201).daylight);
+    assert!(early.kind_at(january - 7200).daylight);
+    assert!(early.kind_at(january).daylight);
+    let tied = Rule::parse("AAA0BBB,0/0,0/1").unwrap();
+    assert!(tied.kind_at(january - 1).daylight);
+    assert!(tied.kind_at(january).daylight);
     let late = Rule::parse("AAA0BBB,J365/25,J365/27").unwrap();
     // The first switch uses standard time, the second uses the daylight
     // clock one hour ahead. Both occur on January 1 in UTC.
     let first = january + 3600;
     let second = january + 7200;
     assert_eq!(late.next_change(january), Some(first));
+    assert!(!late.kind_at(first - 1).daylight);
+    assert!(late.kind_at(first).daylight);
+    assert!(late.kind_at(second - 1).daylight);
+    assert!(!late.kind_at(second).daylight);
     assert_eq!(late.next_change(first), Some(second));
     assert_eq!(late.previous_change(second), Some(first));
     assert_eq!(late.previous_change(january), Some(seconds("2025-01-01T02:00:00")));
     let zone = Zone::from_rule(late);
     assert_eq!(zone.next_change(january), Some(first));
+    assert_eq!(zone.kind_at(first).name.as_str(), "BBB");
+    assert_eq!(zone.kind_at(second).name.as_str(), "AAA");
+    assert_eq!(zone.instants(first), Vec::new());
+    assert_eq!(zone.instants(second), vec![first, second]);
     assert_eq!(zone.previous_change(second + 1), Some(second));
     let (page, cursor) = zone.change_page(january + 1, second + 1, 1).unwrap();
     assert_eq!(page, vec![first]);
@@ -206,6 +220,8 @@ fn history() {
     // At a 400-year cycle boundary the previous rule year is still needed.
     let boundary = seconds("2000-01-01T00:00:00");
     assert_eq!(zone.next_change(boundary), Some(boundary + 3600));
+    assert_eq!(zone.offset_at(boundary + 3600), 3600);
+    assert_eq!(zone.offset_at(boundary + 7200), 0);
     assert_eq!(zone.next_change(second), Some(seconds("2027-01-01T01:00:00")));
 }
 

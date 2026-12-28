@@ -119,10 +119,31 @@ fn standard_year(place: u64, offset: i32) -> u64
     year_at((place as i64 + offset as i64) as u64 / 86400)
 }
 
-fn is_daylight(place: i64, start: i64, end: i64) -> bool
-    ensures { result ≡ specs.is_daylight place start end }
+/// Most recent occurrence at or before now. Signed times can put next
+/// January's switch in December or last December's switch in January.
+fn last_switch(switch: Switch, offset: i32, year: u64, now: i64) -> Option<i64>
+    requires near { year ≤ 1000 }
+    ensures { result ≡ specs.last_switch switch offset year now }
 {
-    if start < end { start <= place && place < end } else { place < end || start <= place }
+    let current = moment(switch, year, offset);
+    if current <= now {
+        let upcoming = moment(switch, year + 1, offset);
+        if upcoming <= now { return Some(upcoming); }
+        return Some(current);
+    }
+    let prior = moment(switch, if year >= 1 { year - 1 } else { 0 }, offset);
+    if prior <= now { return Some(prior); }
+    let older = moment(switch, if year >= 2 { year - 2 } else { 0 }, offset);
+    if older <= now { Some(older) } else { None }
+}
+
+fn is_daylight(start: Option<i64>, end: Option<i64>) -> bool
+    ensures { result ≡ specs.is_daylight start end }
+{
+    let Some(start) = start else { return false; };
+    let Some(end) = end else { return true; };
+    // An end coinciding with the next start means uninterrupted daylight time.
+    start >= end
 }
 
 /// The smaller of two moments, if they are after the place.
@@ -183,9 +204,9 @@ impl Rule {
             Some(daylight) => {
                 let place = place(utc);
                 let year = standard_year(place, self.standard.offset);
-                let start = moment(daylight.start, year, self.standard.offset);
-                let end = moment(daylight.end, year, daylight.kind.offset);
-                if is_daylight(place as i64, start, end) { &daylight.kind } else { &self.standard }
+                let start = last_switch(daylight.start, self.standard.offset, year, place as i64);
+                let end = last_switch(daylight.end, daylight.kind.offset, year, place as i64);
+                if is_daylight(start, end) { &daylight.kind } else { &self.standard }
             }
         }
     }

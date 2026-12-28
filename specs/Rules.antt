@@ -43,17 +43,32 @@ is_moment value = leb_ℤ (neg_ℤ (pos 1000000000000)) value && leb_ℤ value (
 abbrev pub standard_year : ℕ → ℤ → ℕ
 standard_year at offset = year_at (positive_part (pos at +ℤ offset) / 86400)
 
--- South of the equator, daylight saving time holds from its start past new year.
-abbrev pub is_daylight : ℤ → ℤ → ℤ → Bool
-is_daylight at start end =
-  cond (ltb_ℤ start end) (leb_ℤ start at && ltb_ℤ at end) (ltb_ℤ at end || leb_ℤ start at)
+-- A rule's nominal year can differ from the year of its switch.
+-- Select the most recent eligible year for this switch, including ties at now.
+abbrev pub last_switch : rule-Switch → ℤ → ℕ → ℤ → Option ℤ
+last_switch switch offset year now =
+  let current = moment switch year offset in
+  cond (leb_ℤ current now)
+    (let upcoming = moment switch (year + 1) offset in
+     cond (leb_ℤ upcoming now) (Some upcoming) (Some current))
+    (let prior = moment switch (year - 1) offset in
+     cond (leb_ℤ prior now) (Some prior)
+       (let older = moment switch (year - 2) offset in
+        cond (leb_ℤ older now) (Some older) None))
+
+-- A simultaneous end and start keeps all-year daylight time in effect.
+abbrev pub is_daylight : Option ℤ → Option ℤ → Bool
+is_daylight None _ = false
+is_daylight (Some _) None = true
+is_daylight (Some start) (Some end) = leb_ℤ end start
 
 abbrev pub summer_kind : rule-Kind → rule-Daylight → ℤ → rule-Kind
 summer_kind standard summer utc =
   let at = place utc in
   let year = standard_year at standard.offset in
-  cond (is_daylight (pos at) (moment summer.start year standard.offset) (moment summer.end year summer.kind.offset))
-    summer.kind standard
+  let start = last_switch summer.start standard.offset year (pos at) in
+  let end = last_switch summer.end summer.kind.offset year (pos at) in
+  cond (is_daylight start end) summer.kind standard
 
 abbrev pub rule_kind : rule-Rule → ℤ → rule-Kind
 rule_kind it utc = elim it.daylight [ None ↦ it.standard | Some summer ↦ summer_kind it.standard summer utc ]
