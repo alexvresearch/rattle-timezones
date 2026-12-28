@@ -45,14 +45,16 @@ bad indices, integer overflow, endless loops and panics.
 | [Patterns](specs/Patterns.antt) | Compilation and date parsing include byte positions for errors. Every successful write parses back to the same date and time. |
 | [Texts](specs/Texts.antt) | The text of a time with an offset shows the reading at that second |
 | [Zoned](specs/Zoned.antt) | Given the name and file tables, parsing checks the offset at the candidate instant and returns the zone's reading with the original name. Both whole-second and fractional text parse back to the same instant, reading, offset and exact name |
-| [Names](specs/Names.antt) | A name to the zone that its file describes |
+| [Names](specs/Names.antt) | For one catalog, enumeration projects the lookup keys in order. Validation checks strict byte order, nonempty names and successful lookup of every key. |
 
 ### What is not proved
 
 - That the database is right about a place. It is IANA's.
-- That the built-in tables match IANA's files. A contract can't name a table
-  in the library, so the one of `Zone::named` only says that it looked the name
-  up in some table. [against_python.py](tools/against_python.py) compares every zone.
+- That the built-in tables match IANA's files. The `ZoneCatalog` contracts
+  relate operations on the same table values. They do not identify generated
+  bytes with upstream data. The public tests validate all bundled names and
+  compare their lookups with `Zone::named`. [against_python.py](tools/against_python.py)
+  compares every zone with Python.
 - That a specification describes the calendar, a rule or the file format as
   their standards do. The same comparison tests that.
 - Speed and memory. The proofs rely on the toolchain and its standard library.

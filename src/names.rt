@@ -32,13 +32,81 @@ fn lookup(names: &[(&str, usize)], files: &[&[u8]], name: &str) -> Option<Zone>
     match find(names, name) { Some(number) => read_at(files, number), None => None }
 }
 
+fn precedes(left: &[u8], right: &[u8]) -> bool
+    ensures { result ≡ specs.precedes_at left.now right.now 0 }
+{
+    let mut index = 0usize;
+    for byte in left {
+        let Some(other) = pick(right, index) else { return false; };
+        if *byte != *other { return *byte < *other; }
+        index += 1;
+    }
+    index < right.len()
+}
+
+/// A single view of the zone names and their TZif files.
+#[derive(Drop)]
+pub struct ZoneCatalog {
+    entries: &'static [(&'static str, usize)],
+    blobs: &'static [&'static [u8]],
+}
+
+impl ZoneCatalog {
+    /// Borrow the library's built-in tables without decoding any file.
+    pub fn bundled() -> ZoneCatalog
+        ensures count { length result.entries.now ≡ 597 }
+        ensures files { length result.blobs.now ≡ 344 }
+    {
+        ZoneCatalog { entries: names(), blobs: files() }
+    }
+
+    /// Accept a static catalog only when its keys are strictly ordered and all resolve.
+    pub fn checked(entries: &'static [(&'static str, usize)], blobs: &'static [&'static [u8]]) -> Option<ZoneCatalog>
+        ensures { result ≡ specs.checked_catalog entries blobs }
+    {
+        let catalog = ZoneCatalog { entries, blobs };
+        if catalog.is_valid() { Some(catalog) } else { None }
+    }
+
+    /// Check every key against this catalog's own lookup, including aliases.
+    pub fn is_valid(&self) -> bool
+        ensures { result ≡ specs.valid_catalog self.now }
+    {
+        let keys = self.names();
+        let mut previous = "";
+        for key in &keys {
+            if !precedes(previous.as_bytes(), key.as_bytes()) { return false; }
+            if self.lookup(*key).is_none() { return false; }
+            previous = *key;
+        }
+        true
+    }
+
+    /// Return the lookup keys in table order, including aliases.
+    pub fn names(&self) -> Vec<&'static str>
+        ensures count { length result ≡ length self.now.entries.now }
+        ensures keys { result ≡ specs.catalog_keys self.now.entries.now }
+    {
+        let mut output = Vec::with_capacity(self.entries.len());
+        for (name, _) in self.entries { output.push(*name); }
+        output
+    }
+
+    /// Decode the file for this exact, case-sensitive spelling.
+    pub fn lookup(&self, name: &str) -> Option<Zone>
+        ensures { result ≡ specs.lookup name.now self.now.entries.now self.now.blobs.now }
+    {
+        lookup(self.entries, self.blobs, name)
+    }
+}
+
 impl Zone {
     /// A zone of the IANA database by its name, such as `Europe/Paris`. Old
     /// names such as `Asia/Calcutta` work too. Capitals matter.
     pub fn named(name: &str) -> Option<Zone>
         ensures { specs.FromTable name.now result }
     {
-        lookup(names(), files(), name)
+        ZoneCatalog::bundled().lookup(name)
     }
 }
 
@@ -46,9 +114,7 @@ impl Zone {
 pub fn zone_names() -> Vec<&'static str>
     ensures { length result ≡ 597 }
 {
-    let mut output = Vec::new();
-    for (name, _) in names() { output.push(*name); }
-    output
+    ZoneCatalog::bundled().names()
 }
 
 /// A timestamp whose numeric offset agrees with its named zone.

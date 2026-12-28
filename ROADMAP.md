@@ -30,6 +30,9 @@ aligned results or the first failing row.
 reports changed candidates and selections when replaying local appointments
 against two supplied zone snapshots.
 
+[Zone catalogs](API.md#zone-catalog-unreleased-on-main) enumerate and resolve
+names against one pair of tables and check their ordering and readability.
+
 [Bounded TZif input](API.md#bounded-tzif-input-unreleased-on-main) checks
 the file size and both headers before decoding newer files.
 

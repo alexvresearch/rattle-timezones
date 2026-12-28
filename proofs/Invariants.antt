@@ -110,9 +110,12 @@ names-find = record {
   loop-other = λ now. specs.find now.name.now now.other-iterator ≡ specs.find now.name.now now.names.now;
 }
 
-abbrev pub names-zone_names : goal.names-zone_names-given {0}
-names-zone_names = record {
-  loop-name = λ now. length now.output + length now.name-iterator ≡ 597;
+abbrev pub names-impl-ZoneCatalog-names : goal.names-impl-ZoneCatalog-names-given {0}
+names-impl-ZoneCatalog-names = record {
+  loop-name = λ now. record {
+    size : length now.output + length now.name-iterator ≡ length now.self.now.entries.now;
+    keys : now.output ++ specs.catalog_keys now.name-iterator ≡ specs.catalog_keys now.self.now.entries.now;
+  };
 }
 
 abbrev pub text-digits : goal.text-digits-given {0}
@@ -145,4 +148,18 @@ schedule-compare_schedule = record {
     value : specs.schedule_diff (specs.seen now.old) (specs.seen now.new) now.choice now.row now.changes now.reading-iterator
       ≡ specs.schedule_diff (specs.seen now.old) (specs.seen now.new) now.choice 0 [] now.rows.now;
   };
+}
+
+abbrev pub names-precedes : goal.names-precedes-given {0}
+names-precedes = record {
+  loop-byte = λ now. record {
+    size : now.index + length now.byte-iterator ≡ length now.left.now;
+    order : specs.precedes_at now.byte-iterator now.right.now now.index
+      ≡ specs.precedes_at now.left.now now.right.now 0;
+  };
+}
+
+abbrev pub names-impl-ZoneCatalog-is_valid : goal.names-impl-ZoneCatalog-is_valid-given {0}
+names-impl-ZoneCatalog-is_valid = record {
+  loop-key = λ now. specs.valid_keys now.self.now now.previous.now now.key-iterator ≡ specs.valid_catalog now.self.now;
 }

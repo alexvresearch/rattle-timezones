@@ -1,0 +1,17 @@
+//! Check the embedded catalog once before accepting user-selected zone names.
+use timezones::ZoneCatalog;
+
+fn main() {
+    let catalog = ZoneCatalog::bundled();
+    if !catalog.is_valid() {
+        println!("Zone catalog validation failed");
+        return;
+    }
+    println!("{} zone names ready", catalog.names().len());
+    for name in ["US/Eastern", "America/New_York", "america/new_york"] {
+        match catalog.lookup(name) {
+            Some(zone) => println!("{} at the Unix epoch: {} seconds east of UTC", name, zone.offset_at(0)),
+            None => println!("Unknown zone {}", name),
+        }
+    }
+}

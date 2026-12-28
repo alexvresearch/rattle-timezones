@@ -9,7 +9,7 @@ from std.List use append-nil, append_assoc
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
 
 pub names-impl-Zone-named-returns : names-impl-Zone-named-returns-goal {𝓁}
-names-impl-Zone-named-returns known = (known.names.result.now, known.files.result.now, grind auto)
+names-impl-Zone-named-returns known = (known.bundled.result.entries.now, known.bundled.result.blobs.now, grind auto)
 
 -- Use the actual calendar reading as the witness, even if the precision check fails.
 pub text-impl-LocalTime-to_text-returns-clause-format : text-impl-LocalTime-to_text-returns-clause-format-goal {𝓁}

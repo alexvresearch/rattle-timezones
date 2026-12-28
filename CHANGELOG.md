@@ -2,6 +2,9 @@
 
 ## Unreleased on `main`
 
+- `ZoneCatalog` lists and resolves names from one catalog. Validate the
+  bundled tables or load checked static TZif tables with aliases.
+
 - `ZonedStamp::parse_seconds` and `Instant::to_zoned_seconds` read and
   write bracketed zone names at whole seconds without rounding.
 

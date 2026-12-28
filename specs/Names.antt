@@ -1,13 +1,14 @@
 -- Zones by name.
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.core.specs.Traits.Cmp use text_eq
 from Rattle.timezones.specs.Bytes use Text
 from Rattle.timezones.specs.Files use read_zone
-from Rattle.timezones.types use file-FileError, zone-Zone
+from Rattle.timezones.types use file-FileError, names-ZoneCatalog, zone-Zone
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleOwnership.References use RefValue
-from native.List use get_elem?
-from std.Bool use cond
+from native.Bool use eqb, ltb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Path use ◌≡◌
 
@@ -29,3 +30,32 @@ lookup name names files = elim (find name names) [ Some number ↦ read_at files
 -- A contract can't name the tables in the library, so it only says that there are such tables.
 abbrev pub FromTable : Text → Option zone-Zone → Type 0
 FromTable name result = (names : List (RefValue Text × ℕ)) × (files : List (RefValue Text)) × (result ≡ lookup name names files)
+
+-- Keep references to the exact spellings of the lookup table, in order.
+abbrev pub catalog_keys : List (RefValue Text × ℕ) → List (RefValue Text)
+catalog_keys [] = []
+catalog_keys (entry ∷ rest) = entry.0 ∷ catalog_keys rest
+
+-- Strict byte order, including the case where the first key is a prefix.
+abbrev pub precedes_at : Text → Text → ℕ → Bool
+precedes_at [] right i = ltb i (length right)
+precedes_at (byte ∷ rest) right i = elim (get_elem? right i) [
+    None ↦ false
+  | Some other ↦ cond (eqb byte other) (precedes_at rest right (i + 1)) (ltb byte other) ]
+
+-- Start at the empty spelling, so even the first key must be nonempty.
+abbrev pub valid_keys : names-ZoneCatalog → Text → List (RefValue Text) → Bool
+valid_keys _ _ [] = true
+valid_keys catalog prior (key ∷ rest) =
+  precedes_at prior key.now 0 &&
+    elim (lookup key.now catalog.entries.now catalog.blobs.now) [
+        None ↦ false
+      | Some _ ↦ valid_keys catalog key.now rest ]
+
+abbrev pub valid_catalog : names-ZoneCatalog → Bool
+valid_catalog catalog = valid_keys catalog [] (catalog_keys catalog.entries.now)
+
+abbrev pub checked_catalog : RefValue (List (RefValue Text × ℕ)) → RefValue (List (RefValue Text)) → Option names-ZoneCatalog
+checked_catalog entries blobs =
+  let catalog : names-ZoneCatalog = record { entries = entries; blobs = blobs } in
+  cond (valid_catalog catalog) (Some catalog) None

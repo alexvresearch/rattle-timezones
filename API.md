@@ -151,6 +151,29 @@ No partial vector is returned.
 | `zone_names()` | The name of every built-in zone. |
 | `release()` | The release of the IANA database, such as `2026f`. |
 
+### Zone catalog (unreleased on `main`)
+
+Use `ZoneCatalog::bundled()` to borrow the built-in name and file tables
+together. It decodes no files until you call `lookup` or `is_valid`.
+The [catalog example](examples/catalog.rt) checks the tables once before
+looking up user selections.
+
+| Call | Result |
+| --- | --- |
+| `catalog.names()` | A `Vec<&'static str>` containing the exact lookup keys in table order, including aliases. |
+| `catalog.lookup(name)` | `Option<Zone>`. Decode the file for this case-sensitive key. |
+| `catalog.is_valid()` | Check that every key is nonempty, strictly increasing by UTF-8 bytes and resolves through this catalog's lookup. |
+| `ZoneCatalog::checked(entries, blobs)` | `Some(ZoneCatalog)` if those checks pass, otherwise `None`. |
+
+For a custom catalog, supply a static slice of `(&'static str, usize)`
+pairs and a static slice of `&'static [u8]` TZif files. The number in each
+pair is a zero-based file index. Multiple names can share a file. Only
+referenced files are checked. An empty catalog is valid.
+
+Validation runs a lookup for each key and decodes each referenced file
+again for every alias. Use it at startup or in a data check. For a single
+built-in name, `Zone::named` continues to decode just that zone.
+
 ### Bounded TZif input (unreleased on `main`)
 
 `Zone::read_bounded(bytes: &[u8], limits: FileLimits)` returns

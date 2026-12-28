@@ -2,7 +2,7 @@
 
 use timezones::{
     BatchError, CalendarError, Change, Choice, DatePattern, DateTime, FileError, FileLimits, Instant, Kind, LocalError, LocalTime, PageError, PatternError,
-    ReadError, Rule, Stamp, TextError, TickError, TickUnit, Zone, ZoneError, ZonedError, ZonedStamp,
+    ReadError, Rule, Stamp, TextError, TickError, TickUnit, Zone, ZoneCatalog, ZoneError, ZonedError, ZonedStamp,
     compare_schedule, offset_text, parse_offset, release, zone_names,
 };
 
@@ -310,13 +310,46 @@ fn zones() {
     assert_eq!(fixed.clone(), fixed);
 }
 
+// A compact version-one TZif file with a single UTC type.
+static SAMPLE_FILES: [&[u8]; 2] = [b"\x54\x5a\x69\x66\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x04\x00\x00\x00\x00\x00\x00\x55\x54\x43\x00", b"TZif"];
+static ALIASES: [(&str, usize); 3] = [("A", 0), ("AA", 0), ("B", 0)];
+static DUPLICATE: [(&str, usize); 2] = [("A", 0), ("A", 0)];
+static REVERSED: [(&str, usize); 2] = [("AA", 0), ("A", 0)];
+static DESCENDING: [(&str, usize); 2] = [("Z", 0), ("A", 0)];
+static EMPTY_NAME: [(&str, usize); 1] = [("", 0)];
+static BAD_INDEX: [(&str, usize); 1] = [("A", 2)];
+static BAD_FILE: [(&str, usize); 1] = [("A", 1)];
+
+fn catalog_checks() {
+    let sample = ZoneCatalog::checked(&ALIASES, &SAMPLE_FILES).unwrap();
+    assert_eq!(sample.names(), vec!["A", "AA", "B"]);
+    assert_eq!(sample.lookup("AA"), Some(Zone::read(SAMPLE_FILES[0]).unwrap()));
+    assert_eq!(sample.lookup("a"), None);
+    assert!(ZoneCatalog::checked(&DUPLICATE, &SAMPLE_FILES).is_none());
+    assert!(ZoneCatalog::checked(&REVERSED, &SAMPLE_FILES).is_none());
+    assert!(ZoneCatalog::checked(&DESCENDING, &SAMPLE_FILES).is_none());
+    assert!(ZoneCatalog::checked(&EMPTY_NAME, &SAMPLE_FILES).is_none());
+    assert!(ZoneCatalog::checked(&BAD_INDEX, &SAMPLE_FILES).is_none());
+    assert!(ZoneCatalog::checked(&BAD_FILE, &SAMPLE_FILES).is_none());
+}
+
 fn names() {
+    catalog_checks();
+    let catalog = ZoneCatalog::bundled();
+    assert!(catalog.is_valid());
+    assert_eq!(catalog.names(), zone_names());
+    for spelling in ["", "Europe/london", "europe/London", "US/eastern", "UTC ", "Etc/UT"] {
+        assert_eq!(catalog.lookup(spelling), None);
+    }
+    assert_eq!(catalog.lookup("Asia/Calcutta"), catalog.lookup("Asia/Kolkata"));
+    assert_eq!(catalog.lookup("US/Eastern"), Zone::named("America/New_York"));
     assert_eq!(zone_names().len(), 597);
     for name in zone_names() {
         let Some(zone) = Zone::named(name) else {
             println!("{} can't be read", name);
             panic!("missing zone");
         };
+        assert_eq!(catalog.lookup(name).unwrap(), zone);
         let mut prior = None;
         for change in zone.changes() {
             assert_eq!(zone.previous_change(change.at), prior);

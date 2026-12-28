@@ -81,6 +81,7 @@ Err(Skipped)
 
 | Program | What it shows |
 | --- | --- |
+| [catalog.rt](examples/catalog.rt) | Validate the bundled names and look up user selections (`main`) |
 | [access_log.rt](examples/access_log.rt) | Read whole-second access records, keep the site name and export UTC (`main`) |
 | [write_log.rt](examples/write_log.rt) | Write UTC nanosecond events in a named zone during a repeated hour (`main`) |
 | [zoned_log.rt](examples/zoned_log.rt) | Check bracketed zone names and flag stale offsets in an event log (`main`) |
