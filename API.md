@@ -87,6 +87,21 @@ The parser rejects skipped times with either neighboring offset. The
 [event log](examples/zoned_log.rt) shows how to flag conflicting records
 and normalize accepted events to UTC.
 
+Use `instant.to_zoned_text(name, unit)` to write a log entry from a UTC
+instant. It returns `Option<String>` and takes the offset from the named
+zone at that instant. For example, one nanosecond after 05:30 UTC on
+1 November 2026, `US/Eastern` gives
+`2026-11-01T01:30:00.000000001-04:00[US/Eastern]`. An hour later the
+same clock reading carries `-05:00`.
+
+The writer returns `None` for an unknown name, lost precision, a local
+year outside 0000–9999, overflow or an offset outside the fractional
+text rules. For example, Paris in 1900 was 9 minutes and 21 seconds
+ahead of UTC, which a whole-minute offset cannot express. Each successful
+write parses back with the same database and unit to the original instant,
+the zone's local reading and offset, and the exact name supplied.
+See the [log writer](examples/write_log.rt).
+
 ### Nullable batches
 
 Resolve one `Zone` for all rows, as in the [Sydney order log](examples/batch.rt).

@@ -1,19 +1,20 @@
 -- An explicit offset first identifies an instant, even at a repeated hour.
 -- The supplied spelling must resolve to a zone with that offset at the instant.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from Rattle.core.specs.Traits.Cmp use text_eq
 from Rattle.timezones.specs.Bytes use Text, byte_at, spelling
-from Rattle.timezones.specs.Fractions use parse_instant
+from Rattle.timezones.specs.Fractions use InstantWritten, parse_instant
 from Rattle.timezones.specs.Names use lookup
 from Rattle.timezones.specs.Ticks use local_in
 from Rattle.timezones.specs.Zones use offset_at
-from Rattle.timezones.types use names-ZonedError, names-ZonedStamp, text-TextError, ticks-Instant, ticks-TickUnit, zone-Zone
-from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from Rattle.timezones.types use names-ZonedError, names-ZonedStamp, text-TextError, ticks-Instant, ticks-LocalTime, ticks-TickUnit, zone-Zone
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ⊤
 from RattleIntegers.Integer use eqb_ℤ, ℤ
 from RattleOwnership.References use RefValue
 from native.Bool use eqb, ltb
 from native.List use drop, length, take
-from std.Bool use cond, not, ◌||◌
-from std.List use List, [], ◌∷◌
+from std.Bool use cond, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
 abbrev pub bracket : ℕ → Text → Option ℕ
@@ -54,3 +55,37 @@ parse_zoned bytes unit names files = elim (bracket 0 bytes) [
 abbrev pub ZonedFromTable : Text → ticks-TickUnit → ZonedResult → Type 0
 ZonedFromTable bytes unit result = (names : NamedTable) × (files : List (RefValue Text))
   × (result ≡ parse_zoned bytes unit names files)
+
+abbrev pub check_stamp : ticks-Instant → ticks-LocalTime → ℤ → Text → ticks-TickUnit → NamedTable → List (RefValue Text) → Text → Option Text
+check_stamp utc local ahead name unit names files text =
+  elim (parse_zoned text unit names files) [
+    Err _ ↦ None
+  | Ok it ↦ cond (eqb_ℤ it.utc.seconds utc.seconds && eqb it.utc.nanos utc.nanos
+    && eqb_ℤ it.local.seconds local.seconds && eqb it.local.nanos local.nanos
+    && eqb_ℤ it.offset ahead && text_eq it.name name) (Some text) None ]
+
+abbrev pub RenderedStamp : ticks-Instant → ticks-LocalTime → ℤ → Text → ticks-TickUnit → NamedTable → List (RefValue Text) → Option Text → Type 0
+RenderedStamp utc local ahead name unit names files result =
+  (prefix : Option Text) × InstantWritten utc ahead unit prefix
+  × (result ≡ elim prefix [ None ↦ None | Some text ↦
+     check_stamp utc local ahead name unit names files (text ++ [ 91 ] ++ name ++ [ 93 ]) ])
+
+abbrev pub SameStamp : ticks-Instant → ticks-LocalTime → ℤ → Text → ticks-TickUnit → NamedTable → List (RefValue Text) → Option Text → Type 0
+SameStamp utc local ahead name unit names files result = elim result [
+    None ↦ ⊤
+  | Some text ↦ elim (parse_zoned text unit names files) [
+      Err _ ↦ Some text ≡ None
+    | Ok it ↦ (it.utc ≡ utc) × (it.local ≡ local) × (it.offset ≡ ahead) × (text_eq it.name name ≡ true) ] ]
+
+abbrev pub WriteZoned : ticks-Instant → Text → ticks-TickUnit → NamedTable → List (RefValue Text) → Option Text → Type 0
+WriteZoned utc name unit names files result = elim (lookup name names files) [
+    None ↦ result ≡ None
+  | Some zone ↦ elim (local_in utc zone) [
+      None ↦ result ≡ None
+    | Some local ↦ let ahead = offset_at zone utc.seconds in
+      RenderedStamp utc local ahead name unit names files result
+      × SameStamp utc local ahead name unit names files result ] ]
+
+abbrev pub ZonedWritten : ticks-Instant → Text → ticks-TickUnit → Option Text → Type 0
+ZonedWritten utc name unit result = (names : NamedTable) × (files : List (RefValue Text))
+  × WriteZoned utc name unit names files result

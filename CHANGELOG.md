@@ -2,6 +2,9 @@
 
 ## Unreleased on `main`
 
+- `Instant::to_zoned_text` writes the local reading, offset and bracketed
+  zone name when all three can be represented exactly.
+
 - `ZonedStamp::parse` checks a fractional timestamp's offset against its
   bracketed zone name and keeps the supplied spelling, including aliases.
 

@@ -116,3 +116,42 @@ impl ZonedStamp {
         parse_zoned(text.as_bytes(), unit, names(), files())
     }
 }
+
+fn render_stamp(utc: Instant, local: LocalTime, ahead: i32, name: &str, unit: TickUnit,
+    names: &[(&str, usize)], files: &[&[u8]]) -> Option<String>
+    ensures format { specs.RenderedStamp utc local ahead name.now unit names.now files.now result }
+    ensures same { specs.SameStamp utc local ahead name.now unit names.now files.now result }
+{
+    let mut text = utc.to_offset_text(ahead, unit)?;
+    text.push('[');
+    text.push_str(name);
+    text.push(']');
+    let Ok(it) = parse_zoned(text.as_bytes(), unit, names, files) else { return None; };
+    let (s, n) = it.utc.parts();
+    let (wall, fraction) = it.local.parts();
+    if s == utc.parts().0 && n == utc.parts().1
+        && wall == local.parts().0 && fraction == local.parts().1
+        && it.offset == ahead && it.name.as_str() == name {
+        Some(text)
+    } else {
+        None
+    }
+}
+
+fn write_zoned(utc: Instant, name: &str, unit: TickUnit, names: &[(&str, usize)], files: &[&[u8]]) -> Option<String>
+    ensures { specs.WriteZoned utc name.now unit names.now files.now result }
+{
+    let zone = lookup(names, files, name)?;
+    let local = utc.to_local(&zone)?;
+    let ahead = zone.offset_at(utc.parts().0);
+    render_stamp(utc, local, ahead, name, unit, names, files)
+}
+
+impl Instant {
+    /// Write a checked offset and the exact supplied zone name. Never round.
+    pub fn to_zoned_text(&self, name: &str, unit: TickUnit) -> Option<String>
+        ensures { specs.ZonedWritten self.now name.now unit result }
+    {
+        write_zoned(*self, name, unit, names(), files())
+    }
+}

@@ -574,6 +574,8 @@ fn fractional_text() {
 fn zoned_stamps() {
     let event = ZonedStamp::parse("2026-11-01T01:30:00.123-04:00[US/Eastern]", TickUnit::Milliseconds).unwrap();
     assert_eq!(event.name.as_str(), "US/Eastern");
+    assert_eq!(event.utc.to_zoned_text("US/Eastern", TickUnit::Milliseconds).unwrap().as_str(),
+        "2026-11-01T01:30:00.123-04:00[US/Eastern]");
     let ms = TickUnit::Milliseconds;
     let later = ZonedStamp::parse("2026-11-01T01:30:00.123-05:00[America/New_York]", ms).unwrap();
     assert_eq!(event.local, LocalTime::parse("2026-11-01T01:30:00.123", ms).unwrap());
@@ -602,7 +604,43 @@ fn zoned_stamps() {
     }
 }
 
+fn write_zoned_stamps() {
+    let ms = TickUnit::Milliseconds;
+    let us = TickUnit::Microseconds;
+    let ns = TickUnit::Nanoseconds;
+    for (time, name, unit, expected) in [
+        ("1969-12-31T23:59:59.999999999Z", "UTC", ns, "1969-12-31T23:59:59.999999999Z[UTC]"),
+        ("2026-11-01T06:30:00.123Z", "US/Eastern", ms, "2026-11-01T01:30:00.123-05:00[US/Eastern]"),
+        ("2099-07-01T01:30:00.000001Z", "America/New_York", us, "2099-06-30T21:30:00.000001-04:00[America/New_York]"),
+        ("2099-12-31T23:30:00.000Z", "Asia/Kathmandu", ms, "2100-01-01T05:15:00.000+05:45[Asia/Kathmandu]"),
+    ] {
+        let (utc, _) = Instant::parse_offset(time, unit).unwrap();
+        let text = utc.to_zoned_text(name, unit).unwrap();
+        assert_eq!(text.as_str(), expected);
+        let stamp = ZonedStamp::parse(text.as_str(), unit).unwrap();
+        let zone = Zone::named(name).unwrap();
+        assert_eq!(stamp.utc, utc);
+        assert_eq!(stamp.local, utc.to_local(&zone).unwrap());
+        assert_eq!(stamp.offset, zone.offset_at(utc.parts().0));
+        assert_eq!(stamp.name.as_str(), name);
+    }
+
+    let past = Instant::new(seconds("1900-01-01T00:00:00"), 0).unwrap();
+    assert_eq!(Zone::named("Europe/Paris").unwrap().offset_at(past.parts().0), 561);
+    assert_eq!(past.to_zoned_text("Europe/Paris", ns), None);
+    let exact = Instant::new(0, 1).unwrap();
+    assert_eq!(exact.to_zoned_text("UTC", us), None);
+    assert_eq!(exact.to_zoned_text("UTC", ms), None);
+    for name in ["", "utc", "UTC][UTC", "US/Easterly"] {
+        assert_eq!(exact.to_zoned_text(name, ns), None);
+    }
+    let last = Instant::new(seconds("9999-12-31T23:59:59"), 0).unwrap();
+    assert_eq!(last.to_zoned_text("Asia/Tokyo", ms), None);
+    assert_eq!(Instant::new(i64::MAX, 0).unwrap().to_zoned_text("Asia/Tokyo", ms), None);
+}
+
 fn main() {
+    write_zoned_stamps();
     zoned_stamps();
     fractional_text();
     batches();

@@ -81,6 +81,7 @@ Err(Skipped)
 
 | Program | What it shows |
 | --- | --- |
+| [write_log.rt](examples/write_log.rt) | Write UTC nanosecond events in a named zone during a repeated hour (`main`) |
 | [zoned_log.rt](examples/zoned_log.rt) | Check bracketed zone names and flag stale offsets in an event log (`main`) |
 | [ingest.rt](examples/ingest.rt) | Normalize microsecond timestamps with different offsets to UTC (`main`) |
 | [batch.rt](examples/batch.rt) | Convert a nullable Sydney order log across a clock change (`main`) |

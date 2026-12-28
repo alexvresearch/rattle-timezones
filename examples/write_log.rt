@@ -1,0 +1,19 @@
+//! Attach an operator's zone name to a UTC nanosecond event for a log.
+use timezones::{Instant, TickUnit};
+
+fn log_timestamp(nanos: i64, name: &str) -> Option<String> {
+    let unit = TickUnit::Nanoseconds;
+    Instant::from_ticks(nanos, unit).to_zoned_text(name, unit)
+}
+
+fn main() {
+    for time in ["2026-11-01T05:30:00.000000001Z", "2026-11-01T06:30:00.000000001Z"] {
+        let unit = TickUnit::Nanoseconds;
+        let (instant, _) = Instant::parse_offset(time, unit).unwrap();
+        let nanos = instant.to_ticks(unit).unwrap();
+        match log_timestamp(nanos, "US/Eastern") {
+            Some(text) => println!("{} login", text),
+            None => println!("Unrepresentable timestamp at {} ns", nanos),
+        }
+    }
+}
