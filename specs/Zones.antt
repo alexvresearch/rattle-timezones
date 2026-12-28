@@ -2,7 +2,7 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from Rattle.timezones.specs.Bytes use Text
 from Rattle.timezones.specs.Calendar use in_word
-from Rattle.timezones.specs.Rules use in_i64, rule_kind, rule_next
+from Rattle.timezones.specs.Rules use in_i64, rule_kind, rule_next, rule_previous
 from Rattle.timezones.types use rule-Kind, rule-Rule, zone-Change, zone-Choice, zone-LocalError, zone-Zone, zone-ZoneError
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIntegers.Integer use eqb_ℤ, leb_ℤ, ltb_ℤ, pos, ℤ, ◌+ℤ◌, ◌-ℤ◌
@@ -95,6 +95,24 @@ kind_at zone utc = elim zone.rule [
 
 abbrev pub offset_at : zone-Zone → ℤ → ℤ
 offset_at zone utc = (kind_at zone utc).offset
+
+-- The final stored event is the lower bound for recurring events.
+abbrev pub later_change : Option ℤ → Option ℤ → Option ℤ
+later_change None other = other
+later_change (Some at) None = Some at
+later_change (Some at) (Some other) = cond (ltb_ℤ at other) (Some other) (Some at)
+
+abbrev pub previous_at_count : zone-Zone → ℤ → ℕ → Option ℤ
+previous_at_count zone utc count =
+  let stored = cond (eqb count 0) None
+    (elim (get_elem? zone.changes (count - 1)) [ None ↦ None | Some change ↦ Some change.at ]) in
+  cond (eqb count (length zone.changes))
+    (elim zone.rule [ None ↦ stored | Some rule ↦ later_change stored (rule_previous rule utc) ]) stored
+
+abbrev pub previous_change : zone-Zone → ℤ → Option ℤ
+previous_change zone utc = elim (in_i64 (utc -ℤ pos 1)) [
+    None ↦ None
+  | Some before ↦ previous_at_count zone utc (started before zone.changes) ]
 
 abbrev pub next_change : zone-Zone → ℤ → Option ℤ
 next_change zone utc = elim (get_elem? zone.changes (started utc zone.changes)) [

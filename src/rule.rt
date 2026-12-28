@@ -150,6 +150,29 @@ fn year_changes(daylight: &Daylight, standard: i32, place: i64, best: Option<i64
     sooner(place, best, moment(daylight.end, year, daylight.kind.offset))
 }
 
+fn latest_before(place: i64, best: Option<i64>, moment: i64) -> Option<i64>
+    requires near { specs.is_moment moment ≡ true }
+    requires best { specs.each_moment best ≡ true }
+    ensures value { result ≡ specs.latest_before place best moment }
+    ensures near { specs.each_moment result ≡ true }
+{
+    if moment >= place { return best; }
+    match best {
+        Some(other) => if other < moment { Some(moment) } else { best },
+        None => Some(moment),
+    }
+}
+
+fn past_changes(daylight: &Daylight, standard: i32, place: i64, best: Option<i64>, year: u64) -> Option<i64>
+    requires near { year ≤ 10000 }
+    requires best { specs.each_moment best ≡ true }
+    ensures value { result ≡ specs.past_changes standard daylight.now place best year }
+    ensures near { specs.each_moment result ≡ true }
+{
+    let best = latest_before(place, best, moment(daylight.start, year, standard));
+    latest_before(place, best, moment(daylight.end, year, daylight.kind.offset))
+}
+
 impl Rule {
     /// The kind of time at a UTC second.
     pub fn kind_at(&self, utc: i64) -> &Kind
@@ -179,6 +202,29 @@ impl Rule {
         let best = year_changes(daylight, offset, now, None, year);
         let best = year_changes(daylight, offset, now, best, year + 1);
         let best = year_changes(daylight, offset, now, best, year + 2);
+        match best {
+            Some(found) => utc.checked_add(found - now),
+            None => None,
+        }
+    }
+
+    /// The last scheduled switch strictly before a UTC second, if it fits.
+    pub fn previous_change(&self, utc: i64) -> Option<i64>
+        ensures { result ≡ specs.rule_previous self.now utc }
+    {
+        let Some(daylight) = &self.daylight else { return None; };
+        let place = place(utc);
+        let offset = self.standard.offset;
+        let year = standard_year(place, offset);
+        let now = place as i64;
+        // Signed switch times can move a January date into December, or a
+        // December date into January. Both of last year's dates can still lie ahead.
+        let older = if year >= 2 { year - 2 } else { 0 };
+        let prior = if year >= 1 { year - 1 } else { 0 };
+        let best = past_changes(daylight, offset, now, None, older);
+        let best = past_changes(daylight, offset, now, best, prior);
+        let best = past_changes(daylight, offset, now, best, year);
+        let best = past_changes(daylight, offset, now, best, year + 1);
         match best {
             Some(found) => utc.checked_add(found - now),
             None => None,

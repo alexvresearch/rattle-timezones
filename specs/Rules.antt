@@ -84,6 +84,28 @@ summer_next standard summer utc =
 abbrev pub rule_next : rule-Rule → ℤ → Option ℤ
 rule_next it utc = elim it.daylight [ None ↦ None | Some summer ↦ summer_next it.standard summer utc ]
 
+-- Maximum of scheduled moments strictly before the query.
+abbrev pub latest_before : ℤ → Option ℤ → ℤ → Option ℤ
+latest_before at best found = cond (ltb_ℤ found at)
+  (elim best [ None ↦ Some found | Some other ↦ cond (ltb_ℤ other found) (Some found) (Some other) ]) best
+
+abbrev pub past_changes : ℤ → rule-Daylight → ℤ → Option ℤ → ℕ → Option ℤ
+past_changes standard summer at best year =
+  latest_before at (latest_before at best (moment summer.start year standard)) (moment summer.end year summer.kind.offset)
+
+-- Include next year's early switches and late switches from two years ago.
+abbrev pub summer_previous : rule-Kind → rule-Daylight → ℤ → Option ℤ
+summer_previous standard summer utc =
+  let at = place utc in
+  let year = standard_year at standard.offset in
+  let look = past_changes standard.offset summer (pos at) in
+  elim (look (look (look (look None (year - 2)) (year - 1)) year) (year + 1)) [
+    None ↦ None
+  | Some found ↦ in_i64 (utc +ℤ (found -ℤ pos at)) ]
+
+abbrev pub rule_previous : rule-Rule → ℤ → Option ℤ
+rule_previous it utc = elim it.daylight [ None ↦ None | Some summer ↦ summer_previous it.standard summer utc ]
+
 -- ---- Reading a rule
 
 abbrev pub Read : Type 0 → Type 0

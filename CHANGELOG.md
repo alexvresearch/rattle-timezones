@@ -2,6 +2,9 @@
 
 ## Unreleased on `main`
 
+- `Zone::previous_change` and `Rule::previous_change` find the last scheduled
+  change strictly before a UTC second, including changes of abbreviation.
+
 - Reserve one place for the common case in [local time lookups](benches/workload-instants.md).
   A repeated reading can still return several matching instants.
 

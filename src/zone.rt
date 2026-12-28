@@ -222,6 +222,24 @@ impl Zone {
         ensures { result ≡ specs.in_i64 (utc +ℤ specs.offset_at self.now utc) }
     { utc.checked_add(self.offset_at(utc) as i64) }
 
+    /// The last stored change or scheduled switch strictly before a UTC second.
+    pub fn previous_change(&self, utc: i64) -> Option<i64>
+        ensures { result ≡ specs.previous_change self.now utc }
+    {
+        let Some(before) = utc.checked_sub(1) else { return None; };
+        let count = started(&self.changes, before);
+        let stored = if count == 0 { None } else {
+            match pick(&self.changes, count - 1) { Some(change) => Some(change.at), None => None }
+        };
+        if count < self.changes.len() { return stored; }
+        let Some(rule) = &self.rule else { return stored; };
+        let Some(at) = rule.previous_change(utc) else { return stored; };
+        if let Some(last) = stored {
+            if at <= last { return stored; }
+        }
+        Some(at)
+    }
+
     /// The first change after a UTC second. Only the abbreviation may differ.
     pub fn next_change(&self, utc: i64) -> Option<i64>
         ensures { result ≡ specs.next_change self.now utc }

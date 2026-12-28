@@ -1,0 +1,13 @@
+//! Trace the two most recent clock changes before a New York year-end report.
+use timezones::{DateTime, Zone};
+
+fn main() {
+    let zone = Zone::named("America/New_York").unwrap();
+    let mut cutoff = DateTime::parse("2027-01-01T00:00:00").unwrap().seconds().unwrap();
+    for _ in 0..2 {
+        let Some(at) = zone.previous_change(cutoff) else { break; };
+        let Some(before) = at.checked_sub(1) else { break; };
+        println!("{} UTC, {} to {}", DateTime::at(at).to_text(), zone.kind_at(before).name, zone.kind_at(at).name);
+        cutoff = at;
+    }
+}

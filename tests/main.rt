@@ -128,6 +128,7 @@ fn rules() {
     assert_eq!((zone.offset_at(end - 1), zone.offset_at(end)), (-14400, -18000));
     assert_eq!(zone.next_change(start - 1), Some(start));
     assert_eq!(zone.next_change(start), Some(end));
+    assert_eq!(zone.previous_change(end), Some(start));
     assert_eq!(zone.next_change(i64::MAX), None);
     // Daylight saving time all year, from RFC 9636.
     let always = Zone::from_rule(Rule::parse("XXX3EDT4,0/0,J365/23").unwrap());
@@ -155,6 +156,41 @@ fn rules() {
     }
 }
 
+fn history() {
+    let cutoff = seconds("2026-08-01T00:00:00");
+    let autumn = seconds("2026-11-01T06:00:00");
+    let spring = seconds("2026-03-08T07:00:00");
+    let rule = Rule::parse("EST5EDT,M3.2.0,M11.1.0").unwrap();
+    assert_eq!(rule.previous_change(i64::MIN), None);
+    assert_eq!(rule.previous_change(i64::MIN + 1), None);
+    assert_eq!(rule.previous_change(cutoff), Some(spring));
+    // An abbreviation-only change at the minimum, then a rule that must
+    // never contribute its March switch before the August handoff.
+    let zone = Zone::new(
+        vec![kind(-14400, "A"), kind(-14400, "B")],
+        vec![Change { at: i64::MIN, kind: 1 }, Change { at: cutoff, kind: 0 }],
+        Some(rule),
+    ).unwrap();
+    assert_eq!(zone.previous_change(i64::MIN), None);
+    assert_eq!(zone.previous_change(i64::MIN + 1), Some(i64::MIN));
+    assert_eq!(zone.previous_change(cutoff), Some(i64::MIN));
+    assert_eq!(zone.previous_change(cutoff + 1), Some(cutoff));
+    assert_eq!(zone.previous_change(autumn), Some(cutoff));
+    assert_eq!(zone.previous_change(autumn + 1), Some(autumn));
+    assert_eq!(Zone::fixed(0, "UTC").previous_change(i64::MAX), None);
+    assert_eq!(Rule::parse("UTC0").unwrap().previous_change(0), None);
+
+    let south = Rule::parse("NZST-12NZDT,M9.5.0,M4.1.0/3").unwrap();
+    let january = seconds("2026-01-01T00:00:00");
+    assert_eq!(south.previous_change(january), Some(seconds("2025-09-27T14:00:00")));
+    // Next January's switch is already past. Both of last December's
+    // switches can also be ahead of a query at midnight on January 1.
+    let early = Rule::parse("AAA0BBB,0/-2,200").unwrap();
+    assert_eq!(early.previous_change(january - 1), Some(january - 7200));
+    let late = Rule::parse("AAA0BBB,J365/25,J365/27").unwrap();
+    assert_eq!(late.previous_change(january), Some(seconds("2025-01-01T02:00:00")));
+}
+
 fn zones() {
     // Two consecutive rollbacks can give one reading three UTC instants.
     let overlap = Zone::new(
@@ -180,6 +216,9 @@ fn zones() {
     assert_eq!(zone.to_utc(16200, Choice::Latest), Ok(13500));
     assert_eq!(zone.next_change(14399), Some(14400));
     assert_eq!(zone.next_change(14400), None);
+    assert_eq!(zone.previous_change(7200), None);
+    assert_eq!(zone.previous_change(14400), Some(7200));
+    assert_eq!(zone.previous_change(i64::MAX), Some(14400));
     assert_eq!(zone.to_local(i64::MAX), None);
     assert_eq!(zone.instants(i64::MIN), Vec::new());
     assert_eq!(zone.to_utc(i64::MIN, Choice::Earliest), Err(LocalError::Range));
@@ -195,9 +234,14 @@ fn zones() {
 fn names() {
     assert_eq!(zone_names().len(), 597);
     for name in zone_names() {
-        if Zone::named(name).is_none() {
+        let Some(zone) = Zone::named(name) else {
             println!("{} can't be read", name);
             panic!("missing zone");
+        };
+        let mut prior = None;
+        for change in zone.changes() {
+            assert_eq!(zone.previous_change(change.at), prior);
+            prior = Some(change.at);
         }
     }
     assert!(Zone::named("Europe/Atlantis").is_none());
@@ -231,6 +275,7 @@ fn main() {
     shifted_readings();
     text();
     rules();
+    history();
     zones();
     names();
     files();

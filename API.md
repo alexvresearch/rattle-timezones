@@ -23,6 +23,21 @@ reading on the local clock. The [guide](docs/README.md) explains both.
 | `zone_names()` | The name of every built-in zone. |
 | `release()` | The release of the IANA database, such as `2026f`. |
 
+### Previous change (unreleased on `main`)
+
+`Zone::previous_change(utc)` and `Rule::previous_change(utc)` return the
+last scheduled UTC second **strictly before** `utc`, or `None` if no earlier
+change fits in an `i64`. Pass the result back to walk backward, as in
+[the clock audit](examples/audit.rt). A stored change counts even when only
+the abbreviation changes. A scheduled switch can leave the offset unchanged.
+
+A zone uses its rule only from the final stored change onward, or throughout
+if the table is empty. For a recurring rule, the search takes the latest
+eligible start or end from two years before the query's standard year
+through one year after it. This covers switches in parsed rules that spill
+across New Year. Manually built rules with fields outside the parser's ranges
+use the same four years and can miss more distant dates.
+
 ### Choice
 
 | Choice | A reading that came twice | A skipped reading |

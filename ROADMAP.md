@@ -19,12 +19,15 @@ library covers.
 [`DateTime` calendar arithmetic](API.md#calendar-arithmetic-unreleased-on-main)
 adds months and years and counts the days between dates.
 
+[Previous change](API.md#previous-change-unreleased-on-main) searches
+stored changes and recurring rules backward from a UTC second.
+
 ## Next
 
 1. A zone for timestamp columns in [DataFrame](https://github.com/alexvresearch/rattle-dataframe).
 2. Fractions of a second.
 3. Dates in other patterns, such as `26 Dec 2026`.
-4. The previous change, and all changes between two times.
+4. All changes between two times.
 5. Text with the zone's name, as in `2026-12-26T18:30:00-05:00[America/New_York]`.
 
 ## Updates of the database
