@@ -81,6 +81,7 @@ Err(Skipped)
 
 | Program | What it shows |
 | --- | --- |
+| [zoned_log.rt](examples/zoned_log.rt) | Check bracketed zone names and flag stale offsets in an event log (`main`) |
 | [ingest.rt](examples/ingest.rt) | Normalize microsecond timestamps with different offsets to UTC (`main`) |
 | [batch.rt](examples/batch.rt) | Convert a nullable Sydney order log across a clock change (`main`) |
 | [ticks.rt](examples/ticks.rt) | Convert nanosecond logs to Tokyo time and back (`main`) |

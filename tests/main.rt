@@ -2,7 +2,8 @@
 
 use timezones::{
     BatchError, CalendarError, Change, Choice, DateTime, FileError, FileLimits, Instant, Kind, LocalError, LocalTime, PageError,
-    ReadError, Rule, Stamp, TextError, TickError, TickUnit, Zone, ZoneError, offset_text, parse_offset, release, zone_names,
+    ReadError, Rule, Stamp, TextError, TickError, TickUnit, Zone, ZoneError, ZonedError, ZonedStamp,
+    offset_text, parse_offset, release, zone_names,
 };
 
 fn seconds(text: &str) -> i64 { DateTime::parse(text).unwrap().seconds().unwrap() }
@@ -570,7 +571,39 @@ fn fractional_text() {
     assert_eq!(Instant::parse_offset("2026-01-01T00:00:00.0000000000Z", ns), Err(TextError::Form));
 }
 
+fn zoned_stamps() {
+    let event = ZonedStamp::parse("2026-11-01T01:30:00.123-04:00[US/Eastern]", TickUnit::Milliseconds).unwrap();
+    assert_eq!(event.name.as_str(), "US/Eastern");
+    let ms = TickUnit::Milliseconds;
+    let later = ZonedStamp::parse("2026-11-01T01:30:00.123-05:00[America/New_York]", ms).unwrap();
+    assert_eq!(event.local, LocalTime::parse("2026-11-01T01:30:00.123", ms).unwrap());
+    assert_eq!(later.local, event.local);
+    assert_eq!((event.offset, later.offset), (-14400, -18000));
+    assert_eq!(event.utc.parts(), (seconds("2026-11-01T05:30:00"), 123_000_000));
+    assert_eq!(later.utc.parts(), (seconds("2026-11-01T06:30:00"), 123_000_000));
+    let york = Zone::named("America/New_York").unwrap();
+    assert_eq!(event.local.instants(&york), vec![event.utc, later.utc]);
+    let before = ZonedStamp::parse("1969-12-31T23:59:59.999999999Z[UTC]", TickUnit::Nanoseconds).unwrap();
+    assert_eq!(before.utc.to_ticks(TickUnit::Nanoseconds), Ok(-1));
+    let nepal = ZonedStamp::parse("2026-01-01T05:45:00.000001+05:45[Asia/Kathmandu]", TickUnit::Microseconds).unwrap();
+    assert_eq!(nepal.utc.parts(), (seconds("2026-01-01T00:00:00"), 1000));
+
+    assert_eq!(ZonedStamp::parse("2026-03-08T02:30:00.123-05:00[America/New_York]", ms),
+        Err(ZonedError::Mismatch { supplied: -18000, actual: -14400 }));
+    assert_eq!(ZonedStamp::parse("2026-03-08T02:30:00.123-04:00[America/New_York]", ms),
+        Err(ZonedError::Mismatch { supplied: -14400, actual: -18000 }));
+    assert_eq!(ZonedStamp::parse("2026-11-01T01:30:00.123Z[US/Eastern]", ms),
+        Err(ZonedError::Mismatch { supplied: 0, actual: -14400 }));
+    assert_eq!(ZonedStamp::parse("2026-01-01T00:00:00.123Z[utc]", ms), Err(ZonedError::UnknownName));
+    assert_eq!(ZonedStamp::parse("2026-01-01T00:00:00.123-00:00[UTC]", ms), Err(ZonedError::Text(TextError::Unknown)));
+    assert_eq!(ZonedStamp::parse("2026-01-01T00:00:00.1234Z[UTC]", ms), Err(ZonedError::Text(TextError::Form)));
+    for text in ["", "2026-01-01T00:00:00.123Z", "2026-01-01T00:00:00.123Z[]", "2026-01-01T00:00:00.123Z[UTC"] {
+        assert_eq!(ZonedStamp::parse(text, ms), Err(ZonedError::MissingName));
+    }
+}
+
 fn main() {
+    zoned_stamps();
     fractional_text();
     batches();
     ticks();

@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub mod Bytes
 pub mod Zones
-from Rattle.timezones.crate.needs use names-impl-Zone-named-returns-goal, text-impl-LocalTime-to_text-returns-clause-format-goal
+from Rattle.timezones.crate.needs use names-impl-Zone-named-returns-goal, names-impl-ZonedStamp-parse-returns-goal, text-impl-LocalTime-to_text-returns-clause-format-goal
 from Rattle.core.specs.Lemmas.Auto use auto
 from std.List use append-nil, append_assoc
 
@@ -15,3 +15,6 @@ names-impl-Zone-named-returns known = (known.names.result.now, known.files.resul
 pub text-impl-LocalTime-to_text-returns-clause-format : text-impl-LocalTime-to_text-returns-clause-format-goal {𝓁}
 text-impl-LocalTime-to_text-returns-clause-format known =
   (known.at.result, known.at.ensures.valid, grind auto, grind auto)
+
+pub names-impl-ZonedStamp-parse-returns : names-impl-ZonedStamp-parse-returns-goal {𝓁}
+names-impl-ZonedStamp-parse-returns known = (known.names.result.now, known.files.result.now, grind auto)

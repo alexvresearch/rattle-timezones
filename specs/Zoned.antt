@@ -1,0 +1,56 @@
+-- An explicit offset first identifies an instant, even at a repeated hour.
+-- The supplied spelling must resolve to a zone with that offset at the instant.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from Rattle.timezones.specs.Bytes use Text, byte_at, spelling
+from Rattle.timezones.specs.Fractions use parse_instant
+from Rattle.timezones.specs.Names use lookup
+from Rattle.timezones.specs.Ticks use local_in
+from Rattle.timezones.specs.Zones use offset_at
+from Rattle.timezones.types use names-ZonedError, names-ZonedStamp, text-TextError, ticks-Instant, ticks-TickUnit, zone-Zone
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIntegers.Integer use eqb_ℤ, ℤ
+from RattleOwnership.References use RefValue
+from native.Bool use eqb, ltb
+from native.List use drop, length, take
+from std.Bool use cond, not, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub bracket : ℕ → Text → Option ℕ
+bracket _ [] = None
+bracket at (byte ∷ rest) = cond (eqb byte 91) (Some at) (bracket (at + 1) rest)
+
+abbrev pub ZonedResult : Type 0
+ZonedResult = Result names-ZonedStamp names-ZonedError
+
+abbrev pub verify_zone : zone-Zone → Text → ticks-Instant → ℤ → ZonedResult
+verify_zone zone name utc ahead =
+  let actual = offset_at zone utc.seconds in
+  cond (eqb_ℤ ahead actual)
+    (elim (local_in utc zone) [
+        None ↦ Err (names-ZonedError.Text text-TextError.Range)
+      | Some local ↦ Ok (record { utc = utc; offset = ahead; local = local; name = name }) ])
+    (Err (names-ZonedError.Mismatch ahead actual))
+
+abbrev pub NamedTable : Type 0
+NamedTable = List (RefValue Text × ℕ)
+
+abbrev pub parse_bracket : Text → ticks-TickUnit → NamedTable → List (RefValue Text) → ℕ → ZonedResult
+parse_bracket bytes unit names files at =
+  cond (ltb (length bytes) 3 || not (ltb at (length bytes - 2)) || not (eqb (byte_at bytes (length bytes - 1)) 93))
+    (Err names-ZonedError.MissingName)
+    (let name = spelling (take (length bytes - at - 2) (drop (at + 1) bytes)) in
+     elim (parse_instant (spelling (take at bytes)) unit) [
+         Err error ↦ Err (names-ZonedError.Text error)
+       | Ok found ↦ elim (lookup name names files) [
+           None ↦ Err names-ZonedError.UnknownName
+         | Some zone ↦ verify_zone zone name found.0 found.1 ] ])
+
+abbrev pub parse_zoned : Text → ticks-TickUnit → NamedTable → List (RefValue Text) → ZonedResult
+parse_zoned bytes unit names files = elim (bracket 0 bytes) [
+    None ↦ Err names-ZonedError.MissingName
+  | Some at ↦ parse_bracket bytes unit names files at ]
+
+abbrev pub ZonedFromTable : Text → ticks-TickUnit → ZonedResult → Type 0
+ZonedFromTable bytes unit result = (names : NamedTable) × (files : List (RefValue Text))
+  × (result ≡ parse_zoned bytes unit names files)

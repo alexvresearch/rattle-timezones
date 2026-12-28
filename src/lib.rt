@@ -18,7 +18,7 @@ pub use batch::BatchError;
 pub use calendar::{CalendarError, DateTime};
 pub use data::release;
 pub use file::{FileError, FileLimits, ReadError};
-pub use names::zone_names;
+pub use names::{ZonedError, ZonedStamp, zone_names};
 pub use rule::{Day, Daylight, Kind, Rule, RuleError, Switch};
 pub use text::{Stamp, TextError, offset_text, parse_offset};
 pub use ticks::{Instant, LocalTime, TickError, TickUnit};

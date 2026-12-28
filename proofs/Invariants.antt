@@ -97,6 +97,14 @@ file-changes = record {
     ≡ specs.changes_in now.times.now now.width now.args.count (specs.count_from 0 now.args.count);
 }
 
+abbrev pub names-bracket : goal.names-bracket-given {0}
+names-bracket = record {
+  loop-byte = λ now. record {
+    size : now.count + length now.byte-iterator ≡ length now.bytes.now;
+    value : specs.bracket now.count now.byte-iterator ≡ specs.bracket 0 now.bytes.now;
+  };
+}
+
 abbrev pub names-find : goal.names-find-given {0}
 names-find = record {
   loop-other = λ now. specs.find now.name.now now.other-iterator ≡ specs.find now.name.now now.names.now;

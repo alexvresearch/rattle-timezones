@@ -64,6 +64,29 @@ The [ingestion example](examples/ingest.rt) distinguishes two events at
 the same local time using their offsets. `DateTime` and `Stamp` still
 use whole seconds.
 
+### Bracketed zone names
+
+`ZonedStamp::parse(text, unit)` takes a [fractional timestamp](#fractional-text)
+with an explicit offset followed by a case-sensitive name in brackets.
+The offset determines the instant. The parser checks that the named zone
+has that offset at that instant, using the bundled database.
+
+For example, `2026-11-01T01:30:00.250-04:00[US/Eastern]` and the same
+reading with `-05:00` are both valid. Their UTC instants differ by one hour.
+The result holds `utc` as an `Instant`, `local` as a `LocalTime`, `offset`
+in seconds east of UTC and the original `name` (here `US/Eastern`).
+
+| Error | Meaning |
+| --- | --- |
+| `ZonedError::MissingName` | Missing opening bracket, empty name or no closing bracket at the end. |
+| `ZonedError::Text(error)` | The timestamp failed the fractional text rules, including unknown offset `-00:00`, or the local reading is out of range. |
+| `ZonedError::UnknownName` | The bundled database cannot resolve the supplied name. |
+| `ZonedError::Mismatch { supplied, actual }` | The offsets disagree at the candidate instant. Both fields count seconds east of UTC. |
+
+The parser rejects skipped times with either neighboring offset. The
+[event log](examples/zoned_log.rt) shows how to flag conflicting records
+and normalize accepted events to UTC.
+
 ### Nullable batches
 
 Resolve one `Zone` for all rows, as in the [Sydney order log](examples/batch.rt).

@@ -1,0 +1,19 @@
+//! Normalize log records to UTC and flag stale offsets without guessing a new time.
+use timezones::{TickUnit, ZonedError, ZonedStamp};
+
+fn main() {
+    let unit = TickUnit::Milliseconds;
+    for line in [
+        "2026-11-01T01:30:00.250-04:00[US/Eastern]",
+        "2026-11-01T01:30:00.250-05:00[America/New_York]",
+        "2026-07-01T09:00:00.125-05:00[America/New_York]",
+    ] {
+        match ZonedStamp::parse(line, unit) {
+            Ok(event) => println!("{} {}", event.utc.to_offset_text(0, unit).unwrap(), event.name),
+            Err(ZonedError::Mismatch { supplied, actual }) => {
+                println!("Review {} (supplied {} seconds, expected {})", line, supplied, actual);
+            }
+            Err(error) => println!("Invalid record {} {:?}", line, error),
+        }
+    }
+}

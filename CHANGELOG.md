@@ -2,6 +2,9 @@
 
 ## Unreleased on `main`
 
+- `ZonedStamp::parse` checks a fractional timestamp's offset against its
+  bracketed zone name and keeps the supplied spelling, including aliases.
+
 - Read and write fractional local times and timestamps with offsets at
   millisecond, microsecond or nanosecond precision. Writers reject rounding.
 

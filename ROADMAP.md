@@ -20,7 +20,9 @@ library covers.
 exact tick conversion and ordering for UTC instants and local readings.
 Zone conversions keep the fraction through skipped and repeated readings.
 [Fractional text](API.md#fractional-text) supports fixed widths of 3, 6
-or 9 digits and whole-minute offsets.
+or 9 digits and whole-minute offsets. The
+[bracketed name parser](API.md#bracketed-zone-names) checks the offset
+against the named zone at the event's instant.
 [Nullable batches](API.md#nullable-batches) reuse a zone and return either
 aligned results or the first failing row.
 
@@ -41,7 +43,7 @@ also apply switches across New Year when selecting the offset and abbreviation.
 
 1. A zone for timestamp columns in [DataFrame](https://github.com/alexvresearch/rattle-dataframe).
 2. Dates in other patterns, such as `26 Dec 2026`.
-3. Text with the zone's name, as in `2026-12-26T18:30:00-05:00[America/New_York]`.
+3. Write timestamps with bracketed names and read them at whole-second precision.
 
 ## Updates of the database
 

@@ -42,6 +42,7 @@ bad indices, integer overflow, endless loops and panics.
 | [Files](specs/Files.antt) | The bytes of a TZif file to a zone, with each error |
 | [Fractions](specs/Fractions.antt) | Every successful fractional write parses back to the same value and, where supplied, the same offset |
 | [Texts](specs/Texts.antt) | The text of a time with an offset shows the reading at that second |
+| [Zoned](specs/Zoned.antt) | Given the name and file tables, parsing checks the offset at the candidate instant and returns the zone's reading with the original name |
 | [Names](specs/Names.antt) | A name to the zone that its file describes |
 
 ### What is not proved

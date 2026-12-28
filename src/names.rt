@@ -1,9 +1,12 @@
 //! Zones by name, from a copy of the IANA database in the library.
 
 use crate::data::{files, names};
-use crate::bytes::pick;
+use crate::bytes::{after, before, byte_at, pick, spelling};
+use crate::text::TextError;
+use crate::ticks::{Instant, LocalTime, TickUnit};
 use crate::zone::Zone;
 
+ghost { from RattleGenerated.Prelude use Err, Ok, Some, ⊤ };
 ghost { from native.List use length };
 ghost { from std.Path use ◌≡◌ };
 
@@ -46,4 +49,70 @@ pub fn zone_names() -> Vec<&'static str>
     let mut output = Vec::new();
     for (name, _) in names() { output.push(*name); }
     output
+}
+
+/// A timestamp whose numeric offset agrees with its named zone.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct ZonedStamp {
+    pub utc: Instant,
+    pub local: LocalTime,
+    pub offset: i32,
+    /// The spelling in the input, including any alias.
+    pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum ZonedError {
+    Text(TextError),
+    MissingName,
+    UnknownName,
+    /// Seconds east of UTC at the instant implied by the supplied offset.
+    Mismatch { supplied: i32, actual: i32 },
+}
+
+fn bracket(bytes: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.bracket 0 bytes.now }
+{
+    let mut count = 0usize;
+    for byte in bytes {
+        if *byte == b'[' { return Some(count); }
+        count += 1;
+    }
+    None
+}
+
+fn verify_zone(zone: &Zone, name: String, utc: Instant, ahead: i32) -> Result<ZonedStamp, ZonedError>
+    ensures value { result ≡ specs.verify_zone zone.now name utc ahead }
+    ensures matches { elim result [ Err _ ↦ ⊤ | Ok it ↦ (specs.offset_at zone.now it.utc.seconds ≡ it.offset) × (specs.local_in it.utc zone.now ≡ Some it.local) ] }
+{
+    let actual = zone.offset_at(utc.parts().0);
+    if ahead != actual { return Err(ZonedError::Mismatch { supplied: ahead, actual }); }
+    let Some(local) = utc.to_local(zone) else { return Err(ZonedError::Text(TextError::Range)); };
+    Ok(ZonedStamp { utc, local, offset: ahead, name })
+}
+
+fn parse_zoned(bytes: &[u8], unit: TickUnit, names: &[(&str, usize)], files: &[&[u8]]) -> Result<ZonedStamp, ZonedError>
+    ensures { result ≡ specs.parse_zoned bytes.now unit names.now files.now }
+{
+    let Some(at) = bracket(bytes) else { return Err(ZonedError::MissingName); };
+    if bytes.len() < 3 || at >= bytes.len() - 2 || byte_at(bytes, bytes.len() - 1) != b']' {
+        return Err(ZonedError::MissingName);
+    }
+    let prefix = spelling(before(bytes, at));
+    let (utc, ahead) = match Instant::parse_offset(prefix.as_str(), unit) {
+        Ok(found) => found,
+        Err(error) => return Err(ZonedError::Text(error)),
+    };
+    let name = spelling(before(after(bytes, at + 1), bytes.len() - at - 2));
+    let Some(zone) = lookup(names, files, name.as_str()) else { return Err(ZonedError::UnknownName); };
+    verify_zone(&zone, name, utc, ahead)
+}
+
+impl ZonedStamp {
+    /// Check an offset timestamp and bracketed name against the bundled database.
+    pub fn parse(text: &str, unit: TickUnit) -> Result<ZonedStamp, ZonedError>
+        ensures { specs.ZonedFromTable text.now unit result }
+    {
+        parse_zoned(text.as_bytes(), unit, names(), files())
+    }
 }
