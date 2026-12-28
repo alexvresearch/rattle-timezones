@@ -4,7 +4,17 @@
 Changes that the rule at the end of a file already predicts are left out, so
 each entry is a small but complete TZif file. Zones with equal data share it.
 
-    python3 tools/embed.py /usr/share/zoneinfo 2026f > src/data.rt
+To reproduce the bundled bytes, use the IANA 2026f rearguard source
+(tzdata.zi headed "# version 2026f-rearguard") and fat TZif files.
+Start in the repository root with that source file in the current directory.
+
+    work=$(mktemp -d)
+    zic -b fat -d "$work/zones" tzdata.zi
+    python3 tools/embed.py "$work/zones" 2026f > "$work/data.rt"
+    cmp "$work/data.rt" src/data.rt
+
+The output has 597 names and 344 distinct files. Main-format input or
+slim TZif files can change the result even with the same version number.
 """
 
 import os

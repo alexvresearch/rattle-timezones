@@ -25,8 +25,15 @@
 
 Every function has a [proved contract](CONTRIBUTING.md#proof-coverage). For a
 reading on a clock, `instants` returns each second at which that clock shows
-it and no other, for any zone and any reading. All built-in zones also agree
-with Python on 372,080 checks.
+it and no other, for any zone and any reading.
+
+The built-in zones use IANA 2026f in rearguard form, compiled with
+`zic -b fat`. That choice affects the `daylight` flag in some zones.
+For example, in `Europe/Dublin` the bundled data marks summer as daylight
+time. The main IANA form uses negative daylight saving in winter.
+The [Python comparison](tools/against_python.py) checks offsets, abbreviations
+and conversions in both directions. All 372,080 checks agree. It does
+not compare the daylight flag. See [how to rebuild the data](tools/embed.py).
 
 ## Quick start
 
