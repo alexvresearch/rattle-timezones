@@ -2,6 +2,9 @@
 
 ## Unreleased on `main`
 
+- `Rule::next_change`, `Zone::next_change` and change reports now include
+  switches from the previous December that occur in January.
+
 - `Zone::change_page` returns scheduled UTC seconds in a half-open interval
   with a page size and an optional starting second for the next page.
 

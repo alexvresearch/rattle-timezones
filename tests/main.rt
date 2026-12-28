@@ -188,7 +188,25 @@ fn history() {
     let early = Rule::parse("AAA0BBB,0/-2,200").unwrap();
     assert_eq!(early.previous_change(january - 1), Some(january - 7200));
     let late = Rule::parse("AAA0BBB,J365/25,J365/27").unwrap();
+    // The first switch uses standard time, the second uses the daylight
+    // clock one hour ahead. Both occur on January 1 in UTC.
+    let first = january + 3600;
+    let second = january + 7200;
+    assert_eq!(late.next_change(january), Some(first));
+    assert_eq!(late.next_change(first), Some(second));
+    assert_eq!(late.previous_change(second), Some(first));
     assert_eq!(late.previous_change(january), Some(seconds("2025-01-01T02:00:00")));
+    let zone = Zone::from_rule(late);
+    assert_eq!(zone.next_change(january), Some(first));
+    assert_eq!(zone.previous_change(second + 1), Some(second));
+    let (page, cursor) = zone.change_page(january + 1, second + 1, 1).unwrap();
+    assert_eq!(page, vec![first]);
+    assert_eq!(zone.change_page(cursor.unwrap(), second + 1, 1), Ok((vec![second], None)));
+    assert_eq!(zone.change_page(first, second, 2), Ok((vec![first], None)));
+    // At a 400-year cycle boundary the previous rule year is still needed.
+    let boundary = seconds("2000-01-01T00:00:00");
+    assert_eq!(zone.next_change(boundary), Some(boundary + 3600));
+    assert_eq!(zone.next_change(second), Some(seconds("2027-01-01T01:00:00")));
 }
 
 fn change_pages() {

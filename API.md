@@ -50,9 +50,15 @@ Otherwise it is the second after the last result. Use it as the next
 A zero limit gives `PageError::ZeroLimit` first. With a positive limit,
 reversed bounds give `PageError::Reversed` and equal bounds give an empty
 report. The search follows `next_change` from just before the start. At
-`i64::MIN` it first checks for an event at that second. The same recurring
-rule limits as `next_change` apply. A switch scheduled for December that
-spills into January can be missed if the search begins in the new year.
+`i64::MIN` it first checks for an event at that second.
+
+On `main`, forward searches include the previous standard year through
+two years after the query's standard year. This catches a December switch
+that falls in January. For example, `AAA0BBB,J365/25,J365/27` schedules
+switches at 01:00 and 02:00 UTC on January 1. Manually built rules with
+fields outside the parser's ranges can move switches beyond this window.
+These searches report scheduled times. `kind_at` still evaluates only
+the query's standard year and can miss the effect of a switch across New Year.
 
 ### Choice
 

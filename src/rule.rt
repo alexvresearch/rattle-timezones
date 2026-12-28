@@ -199,7 +199,10 @@ impl Rule {
         let year = standard_year(place, self.standard.offset);
         let now = place as i64;
         let offset = self.standard.offset;
-        let best = year_changes(daylight, offset, now, None, year);
+        // A late December switch can occur after New Year in standard time.
+        let prior = if year >= 1 { year - 1 } else { 0 };
+        let best = year_changes(daylight, offset, now, None, prior);
+        let best = year_changes(daylight, offset, now, best, year);
         let best = year_changes(daylight, offset, now, best, year + 1);
         let best = year_changes(daylight, offset, now, best, year + 2);
         match best {

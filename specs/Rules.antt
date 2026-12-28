@@ -72,12 +72,13 @@ year_changes standard summer at best year =
 abbrev pub in_i64 : ℤ → Option ℤ
 in_i64 value = cond (in_word value) (Some value) None
 
+-- Last year's December switches can still be ahead in January.
 abbrev pub summer_next : rule-Kind → rule-Daylight → ℤ → Option ℤ
 summer_next standard summer utc =
   let at = place utc in
   let year = standard_year at standard.offset in
   let look = year_changes standard.offset summer (pos at) in
-  elim (look (look (look None year) (year + 1)) (year + 2)) [
+  elim (look (look (look (look None (year - 1)) year) (year + 1)) (year + 2)) [
     None ↦ None
   | Some found ↦ in_i64 (utc +ℤ (found -ℤ pos at)) ]
 
