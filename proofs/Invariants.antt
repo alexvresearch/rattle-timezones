@@ -47,6 +47,12 @@ zone-offsets_of = record {
   loop-kind = λ now. specs.kind_offsets now.kind-iterator now.offsets ≡ specs.kind_offsets now.kinds.now (specs.insert now.first.now.offset []);
 }
 
+abbrev pub zone-impl-Zone-change_page : goal.zone-impl-Zone-change_page-given {0}
+zone-impl-Zone-change_page = record {
+  loop-number = λ now. specs.collect_changes now.self.now now.cursor now.end now.found (now.args.limit - now.number)
+    ≡ specs.collect_changes now.self.now now.start now.end [] now.args.limit;
+}
+
 abbrev pub zone-impl-Zone-instants : goal.zone-impl-Zone-instants-given {0}
 zone-impl-Zone-instants = record {
   loop-offset = λ now. now.output ++ specs.instants now.self.now now.local now.offset-iterator

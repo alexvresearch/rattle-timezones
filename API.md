@@ -38,6 +38,22 @@ through one year after it. This covers switches in parsed rules that spill
 across New Year. Manually built rules with fields outside the parser's ranges
 use the same four years and can miss more distant dates.
 
+### Change reports (unreleased on `main`)
+
+`Zone::change_page(start: i64, end: i64, limit: usize)` returns
+`Result<(Vec<i64>, Option<i64>), PageError>`. The first field contains at
+most `limit` scheduled UTC seconds in increasing order, including `start`
+and excluding `end`. The second field is `None` when the report is complete.
+Otherwise it is the second after the last result. Use it as the next
+`start` with the same zone and `end`, as in [the shift report](examples/shifts.rt).
+
+A zero limit gives `PageError::ZeroLimit` first. With a positive limit,
+reversed bounds give `PageError::Reversed` and equal bounds give an empty
+report. The search follows `next_change` from just before the start. At
+`i64::MIN` it first checks for an event at that second. The same recurring
+rule limits as `next_change` apply. A switch scheduled for December that
+spills into January can be missed if the search begins in the new year.
+
 ### Choice
 
 | Choice | A reading that came twice | A skipped reading |

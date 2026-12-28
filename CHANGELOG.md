@@ -2,6 +2,9 @@
 
 ## Unreleased on `main`
 
+- `Zone::change_page` returns scheduled UTC seconds in a half-open interval
+  with a page size and an optional starting second for the next page.
+
 - `Zone::previous_change` and `Rule::previous_change` find the last scheduled
   change strictly before a UTC second, including changes of abbreviation.
 

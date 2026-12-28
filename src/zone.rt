@@ -40,6 +40,13 @@ pub enum ZoneError {
     Unordered,
 }
 
+/// Invalid bounds or page size for a change report.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum PageError {
+    ZeroLimit,
+    Reversed,
+}
+
 /// Which second to take if a clock shows a reading twice or skips it.
 #[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
 pub enum Choice {
@@ -247,6 +254,40 @@ impl Zone {
         let count = started(&self.changes, utc);
         if let Some(change) = pick(&self.changes, count) { return Some(change.at); }
         match &self.rule { Some(rule) => rule.next_change(utc), None => None }
+    }
+
+    /// First scheduled change in [start, end).
+    fn first_in(&self, start: i64, end: i64) -> Option<i64>
+        ensures { result ≡ specs.first_in self.now start end }
+    {
+        let found = match start.checked_sub(1) {
+            Some(before) => self.next_change(before),
+            // Only the minimum second has no predecessor.
+            None => match self.previous_change(start + 1) {
+                Some(at) => Some(at),
+                None => self.next_change(start),
+            },
+        };
+        let Some(at) = found else { return None; };
+        if start <= at && at < end { Some(at) } else { None }
+    }
+
+    /// Up to limit scheduled changes in [start, end), and the inclusive
+    /// start of the next page if another change remains.
+    pub fn change_page(&self, start: i64, end: i64, limit: usize) -> Result<(Vec<i64>, Option<i64>), PageError>
+        ensures { result ≡ specs.change_page self.now start end limit }
+    {
+        if limit == 0 { return Err(PageError::ZeroLimit); }
+        if end < start { return Err(PageError::Reversed); }
+        let mut found = Vec::new();
+        let mut cursor = start;
+        for number in 0..limit {
+            let Some(at) = self.first_in(cursor, end) else { return Ok((found, None)); };
+            found.push(at);
+            cursor = at + 1;
+        }
+        let resume = match self.first_in(cursor, end) { Some(_) => Some(cursor), None => None };
+        Ok((found, resume))
     }
 
     /// Every UTC second at which a clock shows this reading, from the first to

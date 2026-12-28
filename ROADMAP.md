@@ -21,13 +21,15 @@ adds months and years and counts the days between dates.
 
 [Previous change](API.md#previous-change-unreleased-on-main) searches
 stored changes and recurring rules backward from a UTC second.
+[Change reports](API.md#change-reports-unreleased-on-main) follow
+`next_change` forward in pages within a UTC interval.
 
 ## Next
 
 1. A zone for timestamp columns in [DataFrame](https://github.com/alexvresearch/rattle-dataframe).
 2. Fractions of a second.
 3. Dates in other patterns, such as `26 Dec 2026`.
-4. All changes between two times.
+4. Include late December switches that fall in January in forward searches.
 5. Text with the zone's name, as in `2026-12-26T18:30:00-05:00[America/New_York]`.
 
 ## Updates of the database

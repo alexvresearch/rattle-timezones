@@ -18,4 +18,4 @@ pub use file::FileError;
 pub use names::zone_names;
 pub use rule::{Day, Daylight, Kind, Rule, RuleError, Switch};
 pub use text::{Stamp, TextError, offset_text, parse_offset};
-pub use zone::{Change, Choice, LocalError, Zone, ZoneError};
+pub use zone::{Change, Choice, LocalError, PageError, Zone, ZoneError};

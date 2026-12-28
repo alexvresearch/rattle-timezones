@@ -1,0 +1,18 @@
+//! Show a Sydney shift planner which local clock readings change in 2026 and 2027.
+use timezones::{DateTime, Zone};
+
+fn main() {
+    let zone = Zone::named("Australia/Sydney").unwrap();
+    let mut start = DateTime::parse("2026-01-01T00:00:00").unwrap().seconds().unwrap();
+    let end = DateTime::parse("2028-01-01T00:00:00").unwrap().seconds().unwrap();
+    while start < end {
+        let (times, resume) = zone.change_page(start, end, 2).unwrap();
+        for at in &times {
+            let before = DateTime::at(zone.to_local(*at - 1).unwrap());
+            let after = DateTime::at(zone.to_local(*at).unwrap());
+            println!("{} UTC, local {} to {}", DateTime::at(*at).to_text(), before.to_text(), after.to_text());
+        }
+        let Some(next) = resume else { break; };
+        start = next;
+    }
+}

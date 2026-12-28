@@ -1,9 +1,9 @@
 -- Time zones.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌
 from Rattle.timezones.specs.Bytes use Text
 from Rattle.timezones.specs.Calendar use in_word
 from Rattle.timezones.specs.Rules use in_i64, rule_kind, rule_next, rule_previous
-from Rattle.timezones.types use rule-Kind, rule-Rule, zone-Change, zone-Choice, zone-LocalError, zone-Zone, zone-ZoneError
+from Rattle.timezones.types use rule-Kind, rule-Rule, zone-Change, zone-PageError, zone-Choice, zone-LocalError, zone-Zone, zone-ZoneError
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIntegers.Integer use eqb_ℤ, leb_ℤ, ltb_ℤ, pos, ℤ, ◌+ℤ◌, ◌-ℤ◌
 from native.Bool use eqb, ltb
@@ -118,6 +118,32 @@ abbrev pub next_change : zone-Zone → ℤ → Option ℤ
 next_change zone utc = elim (get_elem? zone.changes (started utc zone.changes)) [
     Some change ↦ Some change.at
   | None ↦ elim zone.rule [ None ↦ None | Some rule ↦ rule_next rule utc ] ]
+
+-- At the minimum second there is no predecessor for a strict forward search.
+abbrev pub from_second : zone-Zone → ℤ → Option ℤ
+from_second zone start = elim (in_i64 (start -ℤ pos 1)) [
+    Some before ↦ next_change zone before
+  | None ↦ elim (previous_change zone (start +ℤ pos 1)) [
+      Some at ↦ Some at | None ↦ next_change zone start ] ]
+
+abbrev pub first_in : zone-Zone → ℤ → ℤ → Option ℤ
+first_in zone start end = elim (from_second zone start) [
+    None ↦ None
+  | Some at ↦ cond (leb_ℤ start at && ltb_ℤ at end) (Some at) None ]
+
+-- Each step appends exactly one event and excludes it from the next step.
+-- At capacity a lookahead determines whether the interval is exhausted.
+abbrev pub collect_changes : zone-Zone → ℤ → ℤ → List ℤ → ℕ → List ℤ × Option ℤ
+collect_changes zone start end found zero =
+  (found, elim (first_in zone start end) [ None ↦ None | Some _ ↦ Some start ])
+collect_changes zone start end found (suc count) = elim (first_in zone start end) [
+    None ↦ (found, None)
+  | Some at ↦ collect_changes zone (at +ℤ pos 1) end (found ++ [ at ]) count ]
+
+abbrev pub change_page : zone-Zone → ℤ → ℤ → ℕ → Result (List ℤ × Option ℤ) zone-PageError
+change_page zone start end limit =
+  cond (eqb limit 0) (Err zone-PageError.ZeroLimit)
+    (cond (ltb_ℤ end start) (Err zone-PageError.Reversed) (Ok (collect_changes zone start end [] limit)))
 
 -- ---- From a clock's reading to UTC
 
