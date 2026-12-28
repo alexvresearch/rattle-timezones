@@ -2,6 +2,9 @@
 
 ## Unreleased on `main`
 
+- `DateTimePattern` reads and writes local timestamps with a date pattern
+  and a 24-hour clock, reporting byte positions for invalid fields.
+
 - `ZoneCatalog` lists and resolves names from one catalog. Validate the
   bundled tables or load checked static TZif tables with aliases.
 

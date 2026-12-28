@@ -21,7 +21,7 @@ pub use calendar::{CalendarError, DateTime};
 pub use data::release;
 pub use file::{FileError, FileLimits, ReadError};
 pub use names::{ZoneCatalog, ZonedError, ZonedStamp, zone_names};
-pub use pattern::{DatePattern, PatternError};
+pub use pattern::{DatePattern, DateTimePattern, PatternError};
 pub use rule::{Day, Daylight, Kind, Rule, RuleError, Switch};
 pub use schedule::{Candidate, ScheduleChange, ScheduleReading, compare_schedule};
 pub use text::{Stamp, TextError, offset_text, parse_offset};

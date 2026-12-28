@@ -5,7 +5,7 @@ from Rattle.timezones.specs.Bytes use Text, byte_at, spelling
 from Rattle.timezones.specs.Calendar use checked
 from Rattle.timezones.specs.Rules use then_ok
 from Rattle.timezones.specs.Texts use pair, two_digits, year, year_text
-from Rattle.timezones.types use calendar-DateTime, pattern-DatePattern, pattern-PatternError
+from Rattle.timezones.types use calendar-DateTime, pattern-DatePattern, pattern-DateTimePattern, pattern-PatternError
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIntegers.Integer use eqb_ℤ, ℤ
 from native.Bool use eqb, ltb
@@ -133,6 +133,71 @@ abbrev pub write_date : pattern-DatePattern → calendar-DateTime → Option Tex
 write_date p it =
   let text = render_date p it in
   elim (read_date p text) [
+    Err _ ↦ None
+  | Ok found ↦ cond (eqb_ℤ it.year found.year && eqb it.month found.month && eqb it.day found.day
+      && eqb it.hour found.hour && eqb it.minute found.minute && eqb it.second found.second) (Some text) None ]
+
+-- A complete date followed by a space or T, then %H:%M:%S.
+abbrev pub clock_token : Text → ℕ → ℕ → PatternResult ℕ
+clock_token bytes at expected =
+  let token = byte_at bytes (at + 1) in
+  cond (not (eqb (byte_at bytes at) 37)) (Err (pattern-PatternError.Unsupported at))
+    (cond (eqb token expected) (Ok token)
+      (cond (eqb token 89 || eqb token 100 || eqb token 109 || eqb token 98 ||
+          (ltb 9 at && eqb token 72) || (ltb 12 at && eqb token 77))
+        (Err (pattern-PatternError.Conflict at)) (Err (pattern-PatternError.Unsupported at))))
+
+abbrev pub clock_suffix : Text → pattern-DatePattern → ℕ → PatternResult pattern-DateTimePattern
+clock_suffix bytes date mark =
+  then_ok (clock_token bytes 9 72) (λ hour.
+    cond (not (eqb (byte_at bytes 11) 58)) (Err (pattern-PatternError.Unsupported 11))
+      (then_ok (clock_token bytes 12 77) (λ minute.
+        cond (not (eqb (byte_at bytes 14) 58)) (Err (pattern-PatternError.Unsupported 14))
+          (then_ok (clock_token bytes 15 83) (λ second.
+            cond (eqb (length bytes) 17) (Ok (record { date = date; mark = mark }))
+              (Err (pattern-PatternError.Unsupported 17)))))))
+
+abbrev pub compile_clock : Text → PatternResult pattern-DateTimePattern
+compile_clock bytes =
+  then_ok (compile_date (take 8 bytes)) (λ date.
+    let mark = byte_at bytes 8 in
+    cond (eqb mark 32 || eqb mark 84) (clock_suffix bytes date mark)
+      (Err (pattern-PatternError.Unsupported 8)))
+
+abbrev pub clock_number : Text → ℕ → ℕ → PatternResult ℕ
+clock_number bytes at limit =
+  then_ok (date_number bytes at) (λ n. cond (ltb limit n) (Err (pattern-PatternError.Invalid at)) (Ok n))
+
+abbrev pub read_clock_fields : Text → ℕ → calendar-DateTime → PatternResult calendar-DateTime
+read_clock_fields bytes at date =
+  then_ok (clock_number bytes at 23) (λ h.
+    then_ok (clock_number bytes (at + 3) 59) (λ m.
+      then_ok (clock_number bytes (at + 6) 59) (λ s.
+        Ok (record { year = date.year; month = date.month; day = date.day; hour = h; minute = m; second = s }))))
+
+abbrev pub date_size : pattern-DatePattern → ℕ
+date_size p = date_width p.first + date_width p.middle + date_width p.last + 2
+
+abbrev pub read_clock : pattern-DateTimePattern → Text → PatternResult calendar-DateTime
+read_clock p bytes =
+  let split = date_size p.date in
+  let size = split + 9 in
+  cond (ltb (length bytes) size) (Err (pattern-PatternError.Length (length bytes)))
+    (cond (ltb size (length bytes)) (Err (pattern-PatternError.Length size))
+      (then_ok (read_date p.date (take split bytes)) (λ date.
+        cond (not (eqb (byte_at bytes split) p.mark)) (Err (pattern-PatternError.Literal split))
+          (cond (not (eqb (byte_at bytes (split + 3)) 58)) (Err (pattern-PatternError.Literal (split + 3)))
+            (cond (not (eqb (byte_at bytes (split + 6)) 58)) (Err (pattern-PatternError.Literal (split + 6)))
+              (read_clock_fields bytes (split + 1) date))))))
+
+abbrev pub render_clock : pattern-DateTimePattern → calendar-DateTime → Text
+render_clock p it = render_date p.date it ++ [ p.mark % 128 ] ++ two_digits (it.hour % 100)
+  ++ [ 58 ] ++ two_digits (it.minute % 100) ++ [ 58 ] ++ two_digits (it.second % 100)
+
+abbrev pub write_clock : pattern-DateTimePattern → calendar-DateTime → Option Text
+write_clock p it =
+  let text = render_clock p it in
+  elim (read_clock p text) [
     Err _ ↦ None
   | Ok found ↦ cond (eqb_ℤ it.year found.year && eqb it.month found.month && eqb it.day found.day
       && eqb it.hour found.hour && eqb it.minute found.minute && eqb it.second found.second) (Some text) None ]

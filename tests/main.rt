@@ -1,7 +1,7 @@
 //! Known answers through the public interface. tools/against_python.py compares every zone.
 
 use timezones::{
-    BatchError, CalendarError, Change, Choice, DatePattern, DateTime, FileError, FileLimits, Instant, Kind, LocalError, LocalTime, PageError, PatternError,
+    BatchError, CalendarError, Change, Choice, DatePattern, DateTime, DateTimePattern, FileError, FileLimits, Instant, Kind, LocalError, LocalTime, PageError, PatternError,
     ReadError, Rule, Stamp, TextError, TickError, TickUnit, Zone, ZoneCatalog, ZoneError, ZonedError, ZonedStamp,
     compare_schedule, offset_text, parse_offset, release, zone_names,
 };
@@ -865,7 +865,58 @@ fn zoned_seconds() {
     assert_eq!(Instant::new(seconds("9999-12-31T23:59:59"), 0).unwrap().to_zoned_seconds("Asia/Tokyo"), None);
 }
 
+fn clock_patterns() {
+    let log = DateTimePattern::compile("%d %b %Y %H:%M:%S").unwrap();
+    let value = log.parse("26 Dec 2026 16:02:03").unwrap();
+    assert_eq!(value, DateTime::new(2026, 12, 26, 16, 2, 3).unwrap());
+    assert_eq!(log.format(value).unwrap().as_str(), "26 Dec 2026 16:02:03");
+    // Python datetime.strftime and strptime with LC_TIME=C.
+    for (pattern, text, iso) in [
+        ("%Y-%m-%dT%H:%M:%S", "2000-02-29T23:59:59", "2000-02-29T23:59:59"),
+        ("%m/%d/%Y %H:%M:%S", "05/06/2026 00:00:00", "2026-05-06T00:00:00"),
+        ("%d.%m.%YT%H:%M:%S", "06.05.2026T00:09:59", "2026-05-06T00:09:59"),
+        ("%b %d %Y %H:%M:%S", "Nov 01 2026 01:30:00", "2026-11-01T01:30:00"),
+        ("%Y-%b-%dT%H:%M:%S", "9999-Dec-31T23:59:59", "9999-12-31T23:59:59"),
+        ("%d %b %Y %H:%M:%S", "29 Feb 2028 13:17:02", "2028-02-29T13:17:02"),
+    ] {
+        let clock = DateTimePattern::compile(pattern).unwrap();
+        let reading = DateTime::parse(iso).unwrap();
+        assert_eq!(clock.parse(text), Ok(reading));
+        assert_eq!(clock.format(reading).unwrap().as_str(), text);
+    }
+    for (pattern, at) in [
+        ("%b-%m-%Y %H:%M:%S", 3usize), ("%Y-%m-%d %Y:%M:%S", 9),
+        ("%Y-%m-%d %H:%m:%S", 12), ("%Y-%m-%d %H:%H:%S", 12), ("%Y-%m-%d %H:%M:%M", 15),
+    ] {
+        assert_eq!(DateTimePattern::compile(pattern), Err(PatternError::Conflict(at)));
+    }
+    for (pattern, at) in [
+        ("%Y-%m-%d", 8usize), ("%Y-%m-%dt%H:%M:%S", 8), ("%Y-%m-%d %I:%M:%S", 9),
+        ("%Y-%m-%d %H.%M:%S", 11), ("%Y-%m-%d %H:%S:%M", 12), ("%Y-%m-%d %H:%M", 14),
+        ("%Y-%m-%d %H:%M:%s", 15), ("%Y-%m-%d %H:%M:%SZ", 17),
+    ] {
+        assert_eq!(DateTimePattern::compile(pattern), Err(PatternError::Unsupported(at)));
+    }
+    assert_eq!(log.parse("29 Feb 1900 16:02:03"), Err(PatternError::Invalid(0)));
+    assert_eq!(log.parse("26 Dec 2026 24:00:00"), Err(PatternError::Invalid(12)));
+    assert_eq!(log.parse("26 Dec 2026 23:60:00"), Err(PatternError::Invalid(15)));
+    assert_eq!(log.parse("26 Dec 2026 23:59:60"), Err(PatternError::Invalid(18)));
+    assert_eq!(log.parse("26 Dec 2026T16:02:03"), Err(PatternError::Literal(11)));
+    assert_eq!(log.parse("26 Dec 2026 16-02:03"), Err(PatternError::Literal(14)));
+    assert_eq!(log.parse("26 Dec 2026 16:02.03"), Err(PatternError::Literal(17)));
+    assert_eq!(log.parse("26 Dec 2026 16:0x:03"), Err(PatternError::Field(15)));
+    assert_eq!(log.parse("26 Dec 2026 16:02"), Err(PatternError::Length(17)));
+    assert_eq!(log.parse("26 Dec 2026 16:02:03.0"), Err(PatternError::Length(20)));
+    assert_eq!(log.parse("26 Dec 2026 16:02:03Z"), Err(PatternError::Length(20)));
+    let year_zero = log.parse("29 Feb 0000 00:00:01").unwrap();
+    assert_eq!(log.format(year_zero).unwrap().as_str(), "29 Feb 0000 00:00:01");
+    assert_eq!(log.format(DateTime::new(10000, 1, 1, 0, 0, 0).unwrap()), None);
+    assert_eq!(log.format(DateTime { year: 2026, month: 1, day: 1, hour: 101, minute: 0, second: 0 }), None);
+    assert_eq!(DatePattern::compile("%d %b %Y").unwrap().format(value), None);
+}
+
 fn main() {
+    clock_patterns();
     zoned_seconds();
     schedule_comparison();
     date_patterns();

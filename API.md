@@ -346,8 +346,34 @@ month and day, in that order.
 | `Conflict` | Start of a repeated directive, including a second month in another form |
 | `Length` | End of short input or first extra byte |
 | `Literal` | Mismatched separator |
-| `Field` | Start of malformed digits or unknown month name |
-| `Invalid` | Start of the out-of-range month or impossible day |
+| `Field` | Start of a malformed numeric field or unknown month name |
+| `Invalid` | Start of the out-of-range month, impossible day or invalid clock field |
+
+### Local timestamp patterns (unreleased on `main`)
+
+`DateTimePattern::compile(pattern)` accepts a complete
+[date pattern](#date-patterns-unreleased-on-main), one space or uppercase
+`T`, then exactly `%H:%M:%S`. For example, `%d %b %Y %H:%M:%S` reads
+`26 Dec 2026 16:02:03`. The hour is 00–23. Minutes and seconds are
+00–59. All three fields require two ASCII digits. The colons are literal.
+
+| Call | Result |
+| --- | --- |
+| `DateTimePattern::compile(pattern)` | `Result<DateTimePattern, PatternError>` |
+| `pattern.parse(text)` | `Result<DateTime, PatternError>` with no zone or offset |
+| `pattern.format(reading)` | `Option<String>` checked by parsing the output back to the same reading |
+
+Use uppercase `%M` for minutes. Lowercase `%m` repeats the month and
+gives `Conflict` in the clock. Missing, unsupported or out-of-order
+directives give `Unsupported`. Parsing checks total length, the date,
+clock separators and then clock fields. Positions count bytes from
+the start of the entire pattern or input, including the date.
+Trailing fractions and offsets fail the length check. Formatting returns
+`None` for invalid readings and years outside 0000–9999.
+
+The [instrument log](examples/instrument_log.rt) resolves the local
+reading in the site's zone with `Choice::Only`. This lets a caller
+review skipped or repeated readings before exporting UTC timestamps.
 
 ### Calendar arithmetic (unreleased on `main`)
 

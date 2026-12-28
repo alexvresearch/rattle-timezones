@@ -1,4 +1,4 @@
-//! Fixed-width dates with explicit field order and English month abbreviations.
+//! Fixed-width dates and local timestamps with explicit field order and English month abbreviations.
 use crate::bytes::{after, before, byte_at, spelling};
 use crate::calendar::DateTime;
 use crate::text::{pair, push_pair, push_year, year};
@@ -97,7 +97,7 @@ fn month_index(text: &str) -> u8
 }
 
 fn number(bytes: &[u8], at: usize) -> Result<u8, PatternError>
-    requires near { at ≤ 10 }
+    requires near { at ≤ 100 }
     ensures { result ≡ specs.date_number bytes.now at }
 {
     match pair(bytes, at) { Ok(n) => Ok(n), Err(_) => Err(PatternError::Field(at)) }
@@ -127,7 +127,12 @@ impl DatePattern {
     pub fn compile(pattern: &str) -> Result<DatePattern, PatternError>
         ensures { result ≡ specs.compile_date pattern.now }
     {
-        let bytes = pattern.as_bytes();
+        DatePattern::compile_bytes(pattern.as_bytes())
+    }
+
+    fn compile_bytes(bytes: &[u8]) -> Result<DatePattern, PatternError>
+        ensures { result ≡ specs.compile_date bytes.now }
+    {
         let first = directive(bytes, 0)?;
         let left = delimiter(bytes, 2)?;
         let middle = directive(bytes, 3)?;
@@ -176,7 +181,12 @@ impl DatePattern {
     pub fn parse(&self, text: &str) -> Result<DateTime, PatternError>
         ensures { result ≡ specs.read_date self.now text.now }
     {
-        let bytes = text.as_bytes();
+        self.parse_bytes(text.as_bytes())
+    }
+
+    fn parse_bytes(&self, bytes: &[u8]) -> Result<DateTime, PatternError>
+        ensures { result ≡ specs.read_date self.now bytes.now }
+    {
         let a = width(self.first);
         let b = a + 1 + width(self.middle);
         let size = b + 1 + width(self.last);
@@ -202,6 +212,113 @@ impl DatePattern {
     pub fn format(&self, it: DateTime) -> Option<String>
         ensures value { result ≡ specs.write_date self.now it }
         ensures same { elim result [ None ↦ ⊤ | Some bytes ↦ specs.read_date self.now bytes ≡ Ok it ] }
+    {
+        let text = self.render(it);
+        let Ok(found) = self.parse(text.as_str()) else { return None; };
+        if it.year == found.year && it.month == found.month && it.day == found.day
+            && it.hour == found.hour && it.minute == found.minute && it.second == found.second {
+            Some(text)
+        } else { None }
+    }
+}
+
+/// A date pattern, a space or T, and a complete 24-hour clock.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct DateTimePattern {
+    date: DatePattern,
+    mark: u8,
+}
+
+fn clock_token(bytes: &[u8], at: usize, expected: u8) -> Result<u8, PatternError>
+    requires near { at ≤ 15 }
+    ensures { result ≡ specs.clock_token bytes.now at expected }
+{
+    if byte_at(bytes, at) != b'%' { return Err(PatternError::Unsupported(at)); }
+    let token = byte_at(bytes, at + 1);
+    if token == expected { return Ok(token); }
+    if token == b'Y' || token == b'd' || token == b'm' || token == b'b'
+        || (at > 9 && token == b'H') || (at > 12 && token == b'M') {
+        return Err(PatternError::Conflict(at));
+    }
+    Err(PatternError::Unsupported(at))
+}
+
+fn clock_suffix(bytes: &[u8], date: DatePattern, mark: u8) -> Result<DateTimePattern, PatternError>
+    ensures { result ≡ specs.clock_suffix bytes.now date mark }
+{
+    clock_token(bytes, 9, b'H')?;
+    if byte_at(bytes, 11) != b':' { return Err(PatternError::Unsupported(11)); }
+    clock_token(bytes, 12, b'M')?;
+    if byte_at(bytes, 14) != b':' { return Err(PatternError::Unsupported(14)); }
+    clock_token(bytes, 15, b'S')?;
+    if bytes.len() != 17 { return Err(PatternError::Unsupported(17)); }
+    Ok(DateTimePattern { date, mark })
+}
+
+fn clock_number(bytes: &[u8], at: usize, limit: u8) -> Result<u8, PatternError>
+    requires near { at ≤ 100 }
+    ensures { result ≡ specs.clock_number bytes.now at limit }
+{
+    let n = number(bytes, at)?;
+    if n > limit { return Err(PatternError::Invalid(at)); }
+    Ok(n)
+}
+
+fn read_clock_fields(bytes: &[u8], at: usize, date: DateTime) -> Result<DateTime, PatternError>
+    requires near { at ≤ 15 }
+    ensures { result ≡ specs.read_clock_fields bytes.now at date }
+{
+    let hour = clock_number(bytes, at, 23)?;
+    let minute = clock_number(bytes, at + 3, 59)?;
+    let second = clock_number(bytes, at + 6, 59)?;
+    Ok(DateTime { year: date.year, month: date.month, day: date.day, hour, minute, second })
+}
+
+impl DateTimePattern {
+    /// Compile a complete timestamp pattern such as %d %b %Y %H:%M:%S.
+    pub fn compile(pattern: &str) -> Result<DateTimePattern, PatternError>
+        ensures { result ≡ specs.compile_clock pattern.now }
+    {
+        let bytes = pattern.as_bytes();
+        let date = DatePattern::compile_bytes(before(bytes, 8))?;
+        let mark = byte_at(bytes, 8);
+        if mark == b' ' || mark == b'T' { return clock_suffix(bytes, date, mark); }
+        Err(PatternError::Unsupported(8))
+    }
+
+    /// Return the local clock reading without resolving a time zone.
+    pub fn parse(&self, text: &str) -> Result<DateTime, PatternError>
+        ensures { result ≡ specs.read_clock self.now text.now }
+    {
+        let bytes = text.as_bytes();
+        let split = width(self.date.first) + width(self.date.middle) + width(self.date.last) + 2;
+        let size = split + 9;
+        if bytes.len() < size { return Err(PatternError::Length(bytes.len())); }
+        if bytes.len() > size { return Err(PatternError::Length(size)); }
+        let date = self.date.parse_bytes(before(bytes, split))?;
+        if byte_at(bytes, split) != self.mark { return Err(PatternError::Literal(split)); }
+        if byte_at(bytes, split + 3) != b':' { return Err(PatternError::Literal(split + 3)); }
+        if byte_at(bytes, split + 6) != b':' { return Err(PatternError::Literal(split + 6)); }
+        read_clock_fields(bytes, split + 1, date)
+    }
+
+    fn render(&self, it: DateTime) -> String
+        ensures { result ≡ specs.render_clock self.now it }
+    {
+        let mut text = self.date.render(it);
+        text.push((self.mark % 128) as char);
+        push_pair(&mut text, (it.hour % 100) as u64);
+        text.push(':');
+        push_pair(&mut text, (it.minute % 100) as u64);
+        text.push(':');
+        push_pair(&mut text, (it.second % 100) as u64);
+        text
+    }
+
+    /// Write only representable whole-second readings.
+    pub fn format(&self, it: DateTime) -> Option<String>
+        ensures value { result ≡ specs.write_clock self.now it }
+        ensures same { elim result [ None ↦ ⊤ | Some bytes ↦ specs.read_clock self.now bytes ≡ Ok it ] }
     {
         let text = self.render(it);
         let Ok(found) = self.parse(text.as_str()) else { return None; };

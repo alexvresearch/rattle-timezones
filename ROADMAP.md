@@ -38,6 +38,8 @@ the file size and both headers before decoding newer files.
 
 [Date patterns](API.md#date-patterns-unreleased-on-main) read and write dates
 such as `26 Dec 2026` using three fields and literal separators.
+[Local timestamp patterns](API.md#local-timestamp-patterns-unreleased-on-main)
+add a whole-second clock for logs such as `26 Dec 2026 16:02:03`.
 
 [`DateTime` calendar arithmetic](API.md#calendar-arithmetic-unreleased-on-main)
 adds months and years and counts the days between dates.

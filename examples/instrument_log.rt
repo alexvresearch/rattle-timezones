@@ -1,0 +1,17 @@
+//! Normalize local instrument readings and flag clock changes for review.
+use timezones::{Choice, DateTime, DateTimePattern, Zone};
+
+fn main() {
+    let input = DateTimePattern::compile("%d %b %Y %H:%M:%S").unwrap();
+    let output = DateTimePattern::compile("%Y-%m-%dT%H:%M:%S").unwrap();
+    let site = Zone::named("America/New_York").unwrap();
+    for time in ["26 Dec 2026 16:02:03", "01 Nov 2026 01:30:00", "08 Mar 2026 02:30:00", "26 Dec 2026 24:00:00"] {
+        match input.parse(time) {
+            Err(error) => println!("Invalid {} {:?}", time, error),
+            Ok(local) => match site.to_utc(local.seconds().unwrap(), Choice::Only) {
+                Ok(utc) => println!("{}Z", output.format(DateTime::at(utc)).unwrap()),
+                Err(error) => println!("Review {} {:?}", time, error),
+            },
+        }
+    }
+}
