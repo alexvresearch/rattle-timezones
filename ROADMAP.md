@@ -26,6 +26,10 @@ check the offset at the event's instant and preserve aliases.
 [Nullable batches](API.md#nullable-batches) reuse a zone and return either
 aligned results or the first failing row.
 
+[Schedule comparison](API.md#schedule-comparison-unreleased-on-main)
+reports changed candidates and selections when replaying local appointments
+against two supplied zone snapshots.
+
 [Bounded TZif input](API.md#bounded-tzif-input-unreleased-on-main) checks
 the file size and both headers before decoding newer files.
 

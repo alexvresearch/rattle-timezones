@@ -1,0 +1,75 @@
+-- Compare the two observable answers for each occurrence, in source order.
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.core.specs.Traits.Cmp use text_eq
+from Rattle.timezones.specs.Zones use instants, kind_at, to_utc
+from Rattle.timezones.types use schedule-Candidate, schedule-ScheduleChange, schedule-ScheduleReading, zone-Choice, zone-LocalError, zone-Zone
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIntegers.Integer use eqb_ℤ, ℤ
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub candidate : zone-Zone → ℤ → schedule-Candidate
+candidate zone utc = record { utc = utc; kind = kind_at zone utc }
+
+abbrev pub candidates : zone-Zone → List ℤ → List schedule-Candidate
+candidates _ [] = []
+candidates zone (utc ∷ rest) = candidate zone utc ∷ candidates zone rest
+
+abbrev pub Selection : Type 0
+Selection = Result schedule-Candidate zone-LocalError
+
+abbrev pub selection : zone-Zone → ℤ → zone-Choice → Selection
+selection zone local choice = elim (to_utc zone local choice) [
+    Err error ↦ Err error
+  | Ok utc ↦ Ok (candidate zone utc) ]
+
+abbrev pub Reading : Type 0
+Reading = Option schedule-ScheduleReading
+
+abbrev pub observe : Option zone-Zone → ℤ → zone-Choice → Reading
+observe None _ _ = None
+observe (Some zone) local choice = Some (record {
+  candidates = candidates zone (instants zone local zone.offsets);
+  selected = selection zone local choice;
+})
+
+abbrev pub same_candidate : schedule-Candidate → schedule-Candidate → Bool
+same_candidate a b =
+  eqb_ℤ a.utc b.utc && eqb_ℤ a.kind.offset b.kind.offset
+    && cond a.kind.daylight b.kind.daylight (not b.kind.daylight)
+    && text_eq a.kind.name b.kind.name
+
+-- Every element must agree, and the second list must end at the same index.
+abbrev pub same_candidates : List schedule-Candidate → List schedule-Candidate → ℕ → Bool
+same_candidates [] other i = eqb i (length other)
+same_candidates (a ∷ rest) other i = elim (get_elem? other i) [
+    None ↦ false
+  | Some b ↦ same_candidate a b && same_candidates rest other (i + 1) ]
+
+abbrev pub same_error : zone-LocalError → zone-LocalError → Bool
+same_error zone-LocalError.Range zone-LocalError.Range = true
+same_error zone-LocalError.Repeated zone-LocalError.Repeated = true
+same_error zone-LocalError.Skipped zone-LocalError.Skipped = true
+same_error _ _ = false
+
+abbrev pub same_selection : Selection → Selection → Bool
+same_selection (Err a) (Err b) = same_error a b
+same_selection (Ok a) (Ok b) = same_candidate a b
+same_selection _ _ = false
+
+abbrev pub same_reading : Reading → Reading → Bool
+same_reading None None = true
+same_reading (Some a) (Some b) =
+  same_selection a.selected b.selected && same_candidates a.candidates b.candidates 0
+same_reading _ _ = false
+
+abbrev pub schedule_diff : Option zone-Zone → Option zone-Zone → zone-Choice → ℕ → List schedule-ScheduleChange → List ℤ → List schedule-ScheduleChange
+schedule_diff _ _ _ _ changes [] = changes
+schedule_diff old new choice row changes (local ∷ rest) =
+  let before = observe old local choice in
+  let after = observe new local choice in
+  let item : schedule-ScheduleChange = record { row = row; local = local; before = before; after = after } in
+  schedule_diff old new choice (row + 1)
+    (cond (same_reading before after) changes (changes ++ [ item ])) rest

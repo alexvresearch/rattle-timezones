@@ -199,6 +199,34 @@ fields outside the parser's ranges can move switches beyond this window.
 For that rule, `kind_at` now returns `BBB` from 01:00 up to 02:00 UTC
 and `AAA` on either side of that hour.
 
+### Schedule comparison (unreleased on `main`)
+
+`compare_schedule(old, new, rows, choice)` returns a `Vec<ScheduleChange>`
+for appointments whose interpretation changes between two snapshots.
+The [shift preview](examples/reschedule.rt) compares seasonal rules with
+a proposed fixed offset and replays the same schedule after rollback.
+
+- Supply two `Option<&Zone>` values for the same name, for example zones
+  read from archived and proposed TZif files. Use `None` for an absent name.
+  Handle file and lookup errors separately. No snapshots are downloaded.
+- Pass local clock readings as `&[i64]` in whole seconds, as for
+  `Zone::instants`. Apply one explicit [choice](#choice) to both snapshots.
+- Each change carries the zero-based `row`, the original `local` reading
+  and `before` and `after` values of type `Option<ScheduleReading>`.
+  Input order and duplicate appointments are preserved.
+
+Each present reading contains the exact `candidates` from earliest to latest,
+and `selected`, the result of `Zone::to_utc` with that choice. Each
+`Candidate` holds the `utc` second and its [kind](#kind). A gap has no
+exact candidates. A policy that adjusts a gap can still select an instant.
+A `LocalError` stays in that row and comparison continues.
+
+A row appears exactly when presence, candidate list or selection differs.
+Comparison includes UTC second, offset, daylight flag and abbreviation,
+including on unselected candidates. A removed name changes every supplied
+row. A name absent on both sides changes none. To preview rollback, swap
+the snapshots and use the original local readings.
+
 ### Choice
 
 | Choice | A reading that came twice | A skipped reading |

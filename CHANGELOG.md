@@ -2,6 +2,9 @@
 
 ## Unreleased on `main`
 
+- `compare_schedule` reports affected appointments in input order across
+  two zone snapshots, including changed metadata and missing names.
+
 - `DatePattern` reads and writes dates with fixed-width numbers, abbreviated
   English months and literal separators. Errors include byte positions.
 

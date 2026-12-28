@@ -35,6 +35,7 @@ bad indices, integer overflow, endless loops and panics.
 | Part | What is proved |
 | --- | --- |
 | [Zones](specs/Zones.antt) | `instants` returns every UTC second at which the clock shows a reading, no other second, and each one once in order. The binary search finds the change in effect |
+| [Schedule](specs/Schedule.antt) | Compare presence, each exact candidate and the policy result with metadata. Include only changed rows in source order with their original indices. |
 | [Batches](specs/Batches.antt) | Scalar conversions in order, with one slot for each null or the index and cause of the first failure |
 | [Ticks](specs/Ticks.antt) | Signed tick counts split into floor seconds and normalized nanoseconds. Zone conversions keep the fraction on every match and preserve the order of the whole-second results. |
 | [Calendar](specs/Calendar.antt) | `DateTime::at` gives a valid date and time for every `i64`, whose seconds are that number again |

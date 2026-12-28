@@ -122,3 +122,27 @@ text-digits = record {
     value : specs.digits_after now.value now.byte-iterator ≡ specs.digits_after 0 now.bytes.now;
   };
 }
+
+abbrev pub schedule-candidates : goal.schedule-candidates-given {0}
+schedule-candidates = record {
+  loop-utc = λ now. now.output ++ specs.candidates now.zone.now now.utc-iterator
+    ≡ specs.candidates now.zone.now now.seconds.now;
+}
+
+abbrev pub schedule-same_candidates : goal.schedule-same_candidates-given {0}
+schedule-same_candidates = record {
+  loop-a = λ now. record {
+    size : now.index + length now.a-iterator ≡ length now.left.now;
+    value : specs.same_candidates now.a-iterator now.right.now now.index
+      ≡ specs.same_candidates now.left.now now.right.now 0;
+  };
+}
+
+abbrev pub schedule-compare_schedule : goal.schedule-compare_schedule-given {0}
+schedule-compare_schedule = record {
+  loop-reading = λ now. record {
+    size : now.row + length now.reading-iterator ≡ length now.rows.now;
+    value : specs.schedule_diff (specs.seen now.old) (specs.seen now.new) now.choice now.row now.changes now.reading-iterator
+      ≡ specs.schedule_diff (specs.seen now.old) (specs.seen now.new) now.choice 0 [] now.rows.now;
+  };
+}

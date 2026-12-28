@@ -91,6 +91,7 @@ Err(Skipped)
 | [meeting.rt](examples/meeting.rt) | One meeting on the clocks of four cities |
 | [repeated.rt](examples/repeated.rt) | A time that came twice, and how its offset tells which one |
 | [shifts.rt](examples/shifts.rt) | Page through two years of Sydney clock changes (`main`) |
+| [reschedule.rt](examples/reschedule.rt) | Preview changed shifts under new zone rules and replay rollback (`main`) |
 | [audit.rt](examples/audit.rt) | Trace the last two clock changes before a report (`main`) |
 | [rules.rt](examples/rules.rt) | A zone from a rule, and its next changes |
 | [dataframe](examples/dataframe/main.rt) | A column of a [DataFrame](https://github.com/alexvresearch/rattle-dataframe) in local time |

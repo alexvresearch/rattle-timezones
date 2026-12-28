@@ -1,0 +1,126 @@
+//! Replay local appointments against two snapshots of one zone.
+use crate::bytes::pick;
+use crate::rule::Kind;
+use crate::zone::{Choice, LocalError, Zone};
+
+ghost { from std.List use [] };
+ghost { from std.Path use ◌≡◌ };
+
+/// A UTC second and the offset, daylight flag and label in effect then.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct Candidate {
+    pub utc: i64,
+    pub kind: Kind,
+}
+
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct ScheduleReading {
+    /// All exact matches, earliest first. Empty in a gap.
+    pub candidates: Vec<Candidate>,
+    /// The policy can select an adjusted instant outside the exact matches.
+    pub selected: Result<Candidate, LocalError>,
+}
+
+/// One changed occurrence. A missing side means the name was absent there.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct ScheduleChange {
+    pub row: usize,
+    pub local: i64,
+    pub before: Option<ScheduleReading>,
+    pub after: Option<ScheduleReading>,
+}
+
+fn candidate(zone: &Zone, utc: i64) -> Candidate
+    ensures { result ≡ specs.candidate zone.now utc }
+{
+    Candidate { utc, kind: zone.kind_at(utc).clone() }
+}
+
+fn candidates(zone: &Zone, seconds: &[i64]) -> Vec<Candidate>
+    ensures { result ≡ specs.candidates zone.now seconds.now }
+{
+    let mut output = Vec::with_capacity(seconds.len());
+    for utc in seconds { output.push(candidate(zone, *utc)); }
+    output
+}
+
+fn observe(snapshot: Option<&Zone>, local: i64, choice: Choice) -> Option<ScheduleReading>
+    ensures { result ≡ specs.observe (specs.seen snapshot) local choice }
+{
+    let zone = snapshot?;
+    let matches = candidates(zone, &zone.instants(local));
+    let selected = match zone.to_utc(local, choice) {
+        Ok(utc) => Ok(candidate(zone, utc)),
+        Err(error) => Err(error),
+    };
+    Some(ScheduleReading { candidates: matches, selected })
+}
+
+fn same_candidate(a: &Candidate, b: &Candidate) -> bool
+    ensures { result ≡ specs.same_candidate a.now b.now }
+{
+    let daylight = if a.kind.daylight { b.kind.daylight } else { !b.kind.daylight };
+    a.utc == b.utc && a.kind.offset == b.kind.offset && daylight && a.kind.name.as_str() == b.kind.name.as_str()
+}
+
+fn same_candidates(left: &[Candidate], right: &[Candidate]) -> bool
+    ensures { result ≡ specs.same_candidates left.now right.now 0 }
+{
+    let mut index = 0usize;
+    for a in left {
+        let Some(b) = pick(right, index) else { return false; };
+        if !same_candidate(a, b) { return false; }
+        index += 1;
+    }
+    index == right.len()
+}
+
+fn same_error(a: LocalError, b: LocalError) -> bool
+    ensures { result ≡ specs.same_error a b }
+{
+    match (a, b) {
+        (LocalError::Range, LocalError::Range) => true,
+        (LocalError::Repeated, LocalError::Repeated) => true,
+        (LocalError::Skipped, LocalError::Skipped) => true,
+        _ => false,
+    }
+}
+
+fn same_selection(a: &Result<Candidate, LocalError>, b: &Result<Candidate, LocalError>) -> bool
+    ensures { result ≡ specs.same_selection a.now b.now }
+{
+    match (a, b) {
+        (Err(x), Err(y)) => same_error(*x, *y),
+        (Ok(x), Ok(y)) => same_candidate(x, y),
+        _ => false,
+    }
+}
+
+fn same_reading(a: &Option<ScheduleReading>, b: &Option<ScheduleReading>) -> bool
+    ensures { result ≡ specs.same_reading a.now b.now }
+{
+    match (a, b) {
+        (None, None) => true,
+        (Some(x), Some(y)) => same_selection(&x.selected, &y.selected) && same_candidates(&x.candidates, &y.candidates),
+        _ => false,
+    }
+}
+
+/// Compare local seconds in input order with one ambiguity policy.
+/// Pass None only when the name is absent from that snapshot.
+pub fn compare_schedule(old: Option<&Zone>, new: Option<&Zone>, rows: &[i64], choice: Choice) -> Vec<ScheduleChange>
+    ensures { result ≡ specs.schedule_diff (specs.seen old) (specs.seen new) choice 0 [] rows.now }
+{
+    let mut changes = Vec::new();
+    let mut row = 0usize;
+    for reading in rows {
+        let local = *reading;
+        let before = observe(old, local, choice);
+        let after = observe(new, local, choice);
+        if !same_reading(&before, &after) {
+            changes.push(ScheduleChange { row, local, before, after });
+        }
+        row += 1;
+    }
+    changes
+}

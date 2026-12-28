@@ -1,0 +1,20 @@
+//! Preview a proposed switch to permanent standard time, then replay a rollback.
+use timezones::{Choice, DateTime, Rule, Zone, compare_schedule};
+
+fn main() {
+    let seasonal = Zone::from_rule(Rule::parse("EST5EDT,M3.2.0,M11.1.0").unwrap());
+    let proposed = Zone::fixed(-18000, "EST");
+    let mut shifts = Vec::new();
+    for local in ["2026-01-12T09:00:00", "2026-03-08T02:30:00", "2026-07-12T09:00:00", "2026-11-01T01:30:00"] {
+        shifts.push(DateTime::parse(local).unwrap().seconds().unwrap());
+    }
+    for (action, old, new) in [("Preview", &seasonal, &proposed), ("Rollback", &proposed, &seasonal)] {
+        let report = compare_schedule(Some(old), Some(new), &shifts, Choice::Only);
+        for item in &report {
+            let before = item.before.as_ref().unwrap();
+            let after = item.after.as_ref().unwrap();
+            println!("{} shift {} at {} from {:?} to {:?}", action, item.row,
+                DateTime::at(item.local).to_text(), before.selected, after.selected);
+        }
+    }
+}
