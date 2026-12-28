@@ -2,11 +2,11 @@
 
 use crate::data::{files, names};
 use crate::bytes::{after, before, byte_at, pick, spelling};
-use crate::text::TextError;
+use crate::text::{Stamp, TextError};
 use crate::ticks::{Instant, LocalTime, TickUnit};
 use crate::zone::Zone;
 
-ghost { from RattleGenerated.Prelude use Err, Ok, Some, ⊤ };
+ghost { from RattleGenerated.Prelude use Err, None, Ok, Some, ⊤ };
 ghost { from native.List use length };
 ghost { from std.Path use ◌≡◌ };
 
@@ -91,7 +91,23 @@ fn verify_zone(zone: &Zone, name: String, utc: Instant, ahead: i32) -> Result<Zo
     Ok(ZonedStamp { utc, local, offset: ahead, name })
 }
 
-fn parse_zoned(bytes: &[u8], unit: TickUnit, names: &[(&str, usize)], files: &[&[u8]]) -> Result<ZonedStamp, ZonedError>
+fn parse_prefix(text: &str, unit: Option<TickUnit>) -> Result<(Instant, i32), TextError>
+    ensures { result ≡ specs.parse_prefix text.now unit }
+{
+    if let Some(width) = unit { return Instant::parse_offset(text, width); }
+    let bytes = text.as_bytes();
+    let mark = byte_at(bytes, 19);
+    if byte_at(bytes, 10) == b'T' &&
+        ((bytes.len() == 20 && mark == b'Z') || (bytes.len() == 25 && (mark == b'+' || mark == b'-'))) {
+        let stamp = Stamp::parse(text)?;
+        let utc = Instant::new(stamp.utc, 0).ok_or(TextError::Range)?;
+        Ok((utc, stamp.offset))
+    } else {
+        Err(TextError::Form)
+    }
+}
+
+fn parse_zoned(bytes: &[u8], unit: Option<TickUnit>, names: &[(&str, usize)], files: &[&[u8]]) -> Result<ZonedStamp, ZonedError>
     ensures { result ≡ specs.parse_zoned bytes.now unit names.now files.now }
 {
     let Some(at) = bracket(bytes) else { return Err(ZonedError::MissingName); };
@@ -99,7 +115,7 @@ fn parse_zoned(bytes: &[u8], unit: TickUnit, names: &[(&str, usize)], files: &[&
         return Err(ZonedError::MissingName);
     }
     let prefix = spelling(before(bytes, at));
-    let (utc, ahead) = match Instant::parse_offset(prefix.as_str(), unit) {
+    let (utc, ahead) = match parse_prefix(prefix.as_str(), unit) {
         Ok(found) => found,
         Err(error) => return Err(ZonedError::Text(error)),
     };
@@ -111,18 +127,34 @@ fn parse_zoned(bytes: &[u8], unit: TickUnit, names: &[(&str, usize)], files: &[&
 impl ZonedStamp {
     /// Check an offset timestamp and bracketed name against the bundled database.
     pub fn parse(text: &str, unit: TickUnit) -> Result<ZonedStamp, ZonedError>
-        ensures { specs.ZonedFromTable text.now unit result }
+        ensures { specs.ZonedFromTable text.now (Some unit) result }
     {
-        parse_zoned(text.as_bytes(), unit, names(), files())
+        parse_zoned(text.as_bytes(), Some(unit), names(), files())
+    }
+
+    /// Read an offset and bracketed name with no fractional part.
+    pub fn parse_seconds(text: &str) -> Result<ZonedStamp, ZonedError>
+        ensures { specs.ZonedFromTable text.now None result }
+    {
+        parse_zoned(text.as_bytes(), None, names(), files())
     }
 }
 
-fn render_stamp(utc: Instant, local: LocalTime, ahead: i32, name: &str, unit: TickUnit,
+fn write_prefix(utc: Instant, ahead: i32, unit: Option<TickUnit>) -> Option<String>
+    ensures format { specs.PrefixWritten utc ahead unit result }
+{
+    if let Some(width) = unit { return utc.to_offset_text(ahead, width); }
+    let (seconds, nanos) = utc.parts();
+    if nanos != 0 { return None; }
+    Stamp { utc: seconds, offset: ahead }.to_text()
+}
+
+fn render_stamp(utc: Instant, local: LocalTime, ahead: i32, name: &str, unit: Option<TickUnit>,
     names: &[(&str, usize)], files: &[&[u8]]) -> Option<String>
     ensures format { specs.RenderedStamp utc local ahead name.now unit names.now files.now result }
     ensures same { specs.SameStamp utc local ahead name.now unit names.now files.now result }
 {
-    let mut text = utc.to_offset_text(ahead, unit)?;
+    let mut text = write_prefix(utc, ahead, unit)?;
     text.push('[');
     text.push_str(name);
     text.push(']');
@@ -138,7 +170,7 @@ fn render_stamp(utc: Instant, local: LocalTime, ahead: i32, name: &str, unit: Ti
     }
 }
 
-fn write_zoned(utc: Instant, name: &str, unit: TickUnit, names: &[(&str, usize)], files: &[&[u8]]) -> Option<String>
+fn write_zoned(utc: Instant, name: &str, unit: Option<TickUnit>, names: &[(&str, usize)], files: &[&[u8]]) -> Option<String>
     ensures { specs.WriteZoned utc name.now unit names.now files.now result }
 {
     let zone = lookup(names, files, name)?;
@@ -150,8 +182,15 @@ fn write_zoned(utc: Instant, name: &str, unit: TickUnit, names: &[(&str, usize)]
 impl Instant {
     /// Write a checked offset and the exact supplied zone name. Never round.
     pub fn to_zoned_text(&self, name: &str, unit: TickUnit) -> Option<String>
-        ensures { specs.ZonedWritten self.now name.now unit result }
+        ensures { specs.ZonedWritten self.now name.now (Some unit) result }
     {
-        write_zoned(*self, name, unit, names(), files())
+        write_zoned(*self, name, Some(unit), names(), files())
+    }
+
+    /// Write a whole-second timestamp with the named zone, refusing any lost fraction.
+    pub fn to_zoned_seconds(&self, name: &str) -> Option<String>
+        ensures { specs.ZonedWritten self.now name.now None result }
+    {
+        write_zoned(*self, name, None, names(), files())
     }
 }

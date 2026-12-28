@@ -81,6 +81,7 @@ Err(Skipped)
 
 | Program | What it shows |
 | --- | --- |
+| [access_log.rt](examples/access_log.rt) | Read whole-second access records, keep the site name and export UTC (`main`) |
 | [write_log.rt](examples/write_log.rt) | Write UTC nanosecond events in a named zone during a repeated hour (`main`) |
 | [zoned_log.rt](examples/zoned_log.rt) | Check bracketed zone names and flag stale offsets in an event log (`main`) |
 | [invoice_dates.rt](examples/invoice_dates.rt) | Normalize invoice dates such as `26 Dec 2026` and flag invalid rows (`main`) |

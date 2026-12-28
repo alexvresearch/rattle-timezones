@@ -5,7 +5,8 @@ from Rattle.core.specs.Traits.Cmp use text_eq
 from Rattle.timezones.specs.Bytes use Text, byte_at, spelling
 from Rattle.timezones.specs.Fractions use InstantWritten, parse_instant
 from Rattle.timezones.specs.Names use lookup
-from Rattle.timezones.specs.Ticks use local_in
+from Rattle.timezones.specs.Texts use StampText, parse_stamp
+from Rattle.timezones.specs.Ticks use instant, local_in
 from Rattle.timezones.specs.Zones use offset_at
 from Rattle.timezones.types use names-ZonedError, names-ZonedStamp, text-TextError, ticks-Instant, ticks-LocalTime, ticks-TickUnit, zone-Zone
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ⊤
@@ -36,27 +37,48 @@ verify_zone zone name utc ahead =
 abbrev pub NamedTable : Type 0
 NamedTable = List (RefValue Text × ℕ)
 
-abbrev pub parse_bracket : Text → ticks-TickUnit → NamedTable → List (RefValue Text) → ℕ → ZonedResult
+-- None means a strict whole second. Some unit selects the existing
+-- fixed-width fractional profile.
+abbrev pub parse_prefix : Text → Option ticks-TickUnit → Result (ticks-Instant × ℤ) text-TextError
+parse_prefix bytes (Some unit) = parse_instant bytes unit
+parse_prefix bytes None =
+  let mark = byte_at bytes 19 in
+  cond (eqb (byte_at bytes 10) 84 &&
+    ((eqb (length bytes) 20 && eqb mark 90) || (eqb (length bytes) 25 && (eqb mark 43 || eqb mark 45))))
+    (elim (parse_stamp bytes) [
+        Err error ↦ Err error
+      | Ok it ↦ elim (instant it.utc 0) [
+          None ↦ Err text-TextError.Range
+        | Some utc ↦ Ok (utc, it.offset) ] ])
+    (Err text-TextError.Form)
+
+abbrev pub PrefixWritten : ticks-Instant → ℤ → Option ticks-TickUnit → Option Text → Type 0
+PrefixWritten utc ahead (Some unit) result = InstantWritten utc ahead unit result
+PrefixWritten utc ahead None result = cond (eqb utc.nanos 0)
+  (StampText (record { utc = utc.seconds; offset = ahead }) result)
+  (result ≡ None)
+
+abbrev pub parse_bracket : Text → Option ticks-TickUnit → NamedTable → List (RefValue Text) → ℕ → ZonedResult
 parse_bracket bytes unit names files at =
   cond (ltb (length bytes) 3 || not (ltb at (length bytes - 2)) || not (eqb (byte_at bytes (length bytes - 1)) 93))
     (Err names-ZonedError.MissingName)
     (let name = spelling (take (length bytes - at - 2) (drop (at + 1) bytes)) in
-     elim (parse_instant (spelling (take at bytes)) unit) [
+     elim (parse_prefix (spelling (take at bytes)) unit) [
          Err error ↦ Err (names-ZonedError.Text error)
        | Ok found ↦ elim (lookup name names files) [
            None ↦ Err names-ZonedError.UnknownName
          | Some zone ↦ verify_zone zone name found.0 found.1 ] ])
 
-abbrev pub parse_zoned : Text → ticks-TickUnit → NamedTable → List (RefValue Text) → ZonedResult
+abbrev pub parse_zoned : Text → Option ticks-TickUnit → NamedTable → List (RefValue Text) → ZonedResult
 parse_zoned bytes unit names files = elim (bracket 0 bytes) [
     None ↦ Err names-ZonedError.MissingName
   | Some at ↦ parse_bracket bytes unit names files at ]
 
-abbrev pub ZonedFromTable : Text → ticks-TickUnit → ZonedResult → Type 0
+abbrev pub ZonedFromTable : Text → Option ticks-TickUnit → ZonedResult → Type 0
 ZonedFromTable bytes unit result = (names : NamedTable) × (files : List (RefValue Text))
   × (result ≡ parse_zoned bytes unit names files)
 
-abbrev pub check_stamp : ticks-Instant → ticks-LocalTime → ℤ → Text → ticks-TickUnit → NamedTable → List (RefValue Text) → Text → Option Text
+abbrev pub check_stamp : ticks-Instant → ticks-LocalTime → ℤ → Text → Option ticks-TickUnit → NamedTable → List (RefValue Text) → Text → Option Text
 check_stamp utc local ahead name unit names files text =
   elim (parse_zoned text unit names files) [
     Err _ ↦ None
@@ -64,20 +86,20 @@ check_stamp utc local ahead name unit names files text =
     && eqb_ℤ it.local.seconds local.seconds && eqb it.local.nanos local.nanos
     && eqb_ℤ it.offset ahead && text_eq it.name name) (Some text) None ]
 
-abbrev pub RenderedStamp : ticks-Instant → ticks-LocalTime → ℤ → Text → ticks-TickUnit → NamedTable → List (RefValue Text) → Option Text → Type 0
+abbrev pub RenderedStamp : ticks-Instant → ticks-LocalTime → ℤ → Text → Option ticks-TickUnit → NamedTable → List (RefValue Text) → Option Text → Type 0
 RenderedStamp utc local ahead name unit names files result =
-  (prefix : Option Text) × InstantWritten utc ahead unit prefix
+  (prefix : Option Text) × PrefixWritten utc ahead unit prefix
   × (result ≡ elim prefix [ None ↦ None | Some text ↦
      check_stamp utc local ahead name unit names files (text ++ [ 91 ] ++ name ++ [ 93 ]) ])
 
-abbrev pub SameStamp : ticks-Instant → ticks-LocalTime → ℤ → Text → ticks-TickUnit → NamedTable → List (RefValue Text) → Option Text → Type 0
+abbrev pub SameStamp : ticks-Instant → ticks-LocalTime → ℤ → Text → Option ticks-TickUnit → NamedTable → List (RefValue Text) → Option Text → Type 0
 SameStamp utc local ahead name unit names files result = elim result [
     None ↦ ⊤
   | Some text ↦ elim (parse_zoned text unit names files) [
       Err _ ↦ Some text ≡ None
     | Ok it ↦ (it.utc ≡ utc) × (it.local ≡ local) × (it.offset ≡ ahead) × (text_eq it.name name ≡ true) ] ]
 
-abbrev pub WriteZoned : ticks-Instant → Text → ticks-TickUnit → NamedTable → List (RefValue Text) → Option Text → Type 0
+abbrev pub WriteZoned : ticks-Instant → Text → Option ticks-TickUnit → NamedTable → List (RefValue Text) → Option Text → Type 0
 WriteZoned utc name unit names files result = elim (lookup name names files) [
     None ↦ result ≡ None
   | Some zone ↦ elim (local_in utc zone) [
@@ -86,6 +108,6 @@ WriteZoned utc name unit names files result = elim (lookup name names files) [
       RenderedStamp utc local ahead name unit names files result
       × SameStamp utc local ahead name unit names files result ] ]
 
-abbrev pub ZonedWritten : ticks-Instant → Text → ticks-TickUnit → Option Text → Type 0
+abbrev pub ZonedWritten : ticks-Instant → Text → Option ticks-TickUnit → Option Text → Type 0
 ZonedWritten utc name unit result = (names : NamedTable) × (files : List (RefValue Text))
   × WriteZoned utc name unit names files result

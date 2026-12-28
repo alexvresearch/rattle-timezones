@@ -2,6 +2,9 @@
 
 ## Unreleased on `main`
 
+- `ZonedStamp::parse_seconds` and `Instant::to_zoned_seconds` read and
+  write bracketed zone names at whole seconds without rounding.
+
 - `compare_schedule` reports affected appointments in input order across
   two zone snapshots, including changed metadata and missing names.
 

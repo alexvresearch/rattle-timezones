@@ -22,7 +22,7 @@ Zone conversions keep the fraction through skipped and repeated readings.
 [Fractional text](API.md#fractional-text) supports fixed widths of 3, 6
 or 9 digits and whole-minute offsets. The
 [bracketed name reader and writer](API.md#bracketed-zone-names)
-check the offset at the event's instant and preserve aliases.
+check the offset and preserve aliases at whole or fractional seconds.
 [Nullable batches](API.md#nullable-batches) reuse a zone and return either
 aligned results or the first failing row.
 
@@ -49,7 +49,6 @@ also apply switches across New Year when selecting the offset and abbreviation.
 ## Next
 
 1. A zone for timestamp columns in [DataFrame](https://github.com/alexvresearch/rattle-dataframe).
-2. Read and write bracketed zone names at whole-second precision.
 
 ## Updates of the database
 

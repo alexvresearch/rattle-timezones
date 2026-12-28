@@ -66,10 +66,21 @@ use whole seconds.
 
 ### Bracketed zone names
 
-`ZonedStamp::parse(text, unit)` takes a [fractional timestamp](#fractional-text)
-with an explicit offset followed by a case-sensitive name in brackets.
-The offset determines the instant. The parser checks that the named zone
+Use an explicit offset followed by a case-sensitive name in brackets.
+The offset determines the instant. Both parsers check that the named zone
 has that offset at that instant, using the bundled database.
+
+| Precision | Read as `Result<ZonedStamp, ZonedError>` | Write as `Option<String>` |
+| --- | --- | --- |
+| Whole seconds | `ZonedStamp::parse_seconds(text)` | `instant.to_zoned_seconds(name)` |
+| [Fractional seconds](#fractional-text) | `ZonedStamp::parse(text, unit)` | `instant.to_zoned_text(name, unit)` |
+
+The [access log](examples/access_log.rt) reads whole seconds such as
+`2026-11-01T01:30:00-04:00[US/Eastern]`. Use a four-digit year,
+uppercase `T`, seconds from 00 to 59 and either `Z` or a signed
+`hh:mm` offset. The parser rejects any fractional part, even `.000`.
+The writer requires zero nanoseconds and writes zero offset as `Z`.
+Fractional parsing still requires exactly 3, 6 or 9 digits for the unit.
 
 For example, `2026-11-01T01:30:00.250-04:00[US/Eastern]` and the same
 reading with `-05:00` are both valid. Their UTC instants differ by one hour.
@@ -79,7 +90,7 @@ in seconds east of UTC and the original `name` (here `US/Eastern`).
 | Error | Meaning |
 | --- | --- |
 | `ZonedError::MissingName` | Missing opening bracket, empty name or no closing bracket at the end. |
-| `ZonedError::Text(error)` | The timestamp failed the fractional text rules, including unknown offset `-00:00`, or the local reading is out of range. |
+| `ZonedError::Text(error)` | The timestamp failed the selected text rules, including unknown offset `-00:00`, or the local reading is out of range. |
 | `ZonedError::UnknownName` | The bundled database cannot resolve the supplied name. |
 | `ZonedError::Mismatch { supplied, actual }` | The offsets disagree at the candidate instant. Both fields count seconds east of UTC. |
 
@@ -94,11 +105,11 @@ zone at that instant. For example, one nanosecond after 05:30 UTC on
 `2026-11-01T01:30:00.000000001-04:00[US/Eastern]`. An hour later the
 same clock reading carries `-05:00`.
 
-The writer returns `None` for an unknown name, lost precision, a local
-year outside 0000–9999, overflow or an offset outside the fractional
-text rules. For example, Paris in 1900 was 9 minutes and 21 seconds
+Both writers return `None` for an unknown name, lost precision, a local
+year outside 0000–9999, overflow or an offset outside the whole-minute
+range. For example, Paris in 1900 was 9 minutes and 21 seconds
 ahead of UTC, which a whole-minute offset cannot express. Each successful
-write parses back with the same database and unit to the original instant,
+write parses back with the same database and precision to the original instant,
 the zone's local reading and offset, and the exact name supplied.
 See the [log writer](examples/write_log.rt).
 

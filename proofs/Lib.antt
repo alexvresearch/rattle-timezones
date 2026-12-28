@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub mod Bytes
 pub mod Zones
-from Rattle.timezones.crate.needs use names-impl-Instant-to_zoned_text-returns-goal, names-render_stamp-returns-clause-format-goal, names-impl-Zone-named-returns-goal, names-impl-ZonedStamp-parse-returns-goal, text-impl-LocalTime-to_text-returns-clause-format-goal
+from Rattle.timezones.crate.needs use names-impl-Instant-to_zoned_text-returns-goal, names-impl-Instant-to_zoned_seconds-returns-goal, names-render_stamp-returns-clause-format-goal, names-impl-Zone-named-returns-goal, names-impl-ZonedStamp-parse-returns-goal, names-impl-ZonedStamp-parse_seconds-returns-goal, text-impl-LocalTime-to_text-returns-clause-format-goal
 from Rattle.core.specs.Lemmas.Auto use auto
 from std.List use append-nil, append_assoc
 
@@ -24,4 +24,10 @@ names-impl-Instant-to_zoned_text-returns known = (known.names.result.now, known.
 
 pub names-render_stamp-returns-clause-format : names-render_stamp-returns-clause-format-goal {𝓁}
 names-render_stamp-returns-clause-format known =
-  (known.to_offset_text-text.result, known.to_offset_text-text.ensures.format, grind auto)
+  (known.write_prefix-text.result, known.write_prefix-text.ensures.format, grind auto)
+
+pub names-impl-ZonedStamp-parse_seconds-returns : names-impl-ZonedStamp-parse_seconds-returns-goal {𝓁}
+names-impl-ZonedStamp-parse_seconds-returns known = (known.names.result.now, known.files.result.now, grind auto)
+
+pub names-impl-Instant-to_zoned_seconds-returns : names-impl-Instant-to_zoned_seconds-returns-goal {𝓁}
+names-impl-Instant-to_zoned_seconds-returns known = (known.names.result.now, known.files.result.now, grind auto)

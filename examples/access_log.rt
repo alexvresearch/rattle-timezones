@@ -1,0 +1,18 @@
+//! Convert whole-second access records to UTC, retaining the site's time zone.
+use timezones::ZonedStamp;
+
+fn main() {
+    for (id, text) in [
+        (17, "2026-11-01T01:30:00-04:00[US/Eastern]"),
+        (18, "2026-11-01T01:30:00-05:00[US/Eastern]"),
+        (19, "2026-11-01T01:30:00-06:00[US/Eastern]"),
+    ] {
+        match ZonedStamp::parse_seconds(text) {
+            Ok(event) => {
+                let utc = event.utc.to_zoned_seconds("UTC").unwrap();
+                println!("{},{},{}", id, utc, event.name);
+            }
+            Err(error) => println!("Review record {} {:?}", id, error),
+        }
+    }
+}

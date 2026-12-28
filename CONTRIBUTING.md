@@ -44,7 +44,7 @@ bad indices, integer overflow, endless loops and panics.
 | [Fractions](specs/Fractions.antt) | Every successful fractional write parses back to the same value and, where supplied, the same offset |
 | [Patterns](specs/Patterns.antt) | Compilation and date parsing include byte positions for errors. Every successful write parses back to the same date and time. |
 | [Texts](specs/Texts.antt) | The text of a time with an offset shows the reading at that second |
-| [Zoned](specs/Zoned.antt) | Given the name and file tables, parsing checks the offset at the candidate instant and returns the zone's reading with the original name. Written text parses back to the same instant, reading, offset and exact name |
+| [Zoned](specs/Zoned.antt) | Given the name and file tables, parsing checks the offset at the candidate instant and returns the zone's reading with the original name. Both whole-second and fractional text parse back to the same instant, reading, offset and exact name |
 | [Names](specs/Names.antt) | A name to the zone that its file describes |
 
 ### What is not proved
