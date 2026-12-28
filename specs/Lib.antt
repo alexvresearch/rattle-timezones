@@ -1,3 +1,4 @@
+pub mod Batches
 pub mod Bytes
 pub mod Calendar
 pub mod Files
@@ -14,3 +15,4 @@ pub from Rattle.timezones.specs.Files use *
 pub from Rattle.timezones.specs.Names use *
 pub from Rattle.timezones.specs.Texts use *
 pub from Rattle.timezones.specs.Ticks use *
+pub from Rattle.timezones.specs.Batches use *

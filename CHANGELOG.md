@@ -2,6 +2,9 @@
 
 ## Unreleased on `main`
 
+- `Zone::to_local_batch` and `Zone::to_utc_batch` convert nullable
+  timestamp slices and identify the first row that fails.
+
 - `Instant::to_local`, `LocalTime::instants` and `LocalTime::to_utc`
   preserve nanoseconds across clock changes and all three resolution choices.
 

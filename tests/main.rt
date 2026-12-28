@@ -1,7 +1,7 @@
 //! Known answers through the public interface. tools/against_python.py compares every zone.
 
 use timezones::{
-    CalendarError, Change, Choice, DateTime, FileError, FileLimits, Instant, Kind, LocalError, LocalTime, PageError,
+    BatchError, CalendarError, Change, Choice, DateTime, FileError, FileLimits, Instant, Kind, LocalError, LocalTime, PageError,
     ReadError, Rule, Stamp, TextError, TickError, TickUnit, Zone, ZoneError, offset_text, parse_offset, release, zone_names,
 };
 
@@ -477,7 +477,62 @@ fn fractional_zones() {
     assert_eq!(edge.to_utc(&east, Choice::Only), Err(LocalError::Range));
 }
 
+fn batches() {
+    let utc = Zone::fixed(0, "UTC");
+    let before = Instant::from_ticks(-1, TickUnit::Nanoseconds);
+    assert_eq!(utc.to_local_batch(&[None, Some(before)]), Ok(vec![None, LocalTime::new(-1, 999_999_999)]));
+    let york = Zone::named("America/New_York").unwrap();
+    assert_eq!(york.to_local_batch(&[]), Ok(Vec::new()));
+    assert_eq!(york.to_utc_batch(&[], Choice::Only), Ok(Vec::new()));
+    assert_eq!(york.to_utc_batch(&[None, None], Choice::Only), Ok(vec![None, None]));
+
+    // The ticks on either side of the spring gap and autumn fold.
+    let spring = seconds("2026-03-08T07:00:00");
+    let autumn = seconds("2026-11-01T06:00:00");
+    let a = Instant::new(spring - 1, 999_999_999).unwrap();
+    let b = Instant::new(spring, 1).unwrap();
+    let c = Instant::new(autumn - 1, 999_999_999).unwrap();
+    let d = Instant::new(autumn, 1).unwrap();
+    let sorted = [Some(a), Some(b), None, Some(c), Some(d)];
+    let shuffled = [Some(d), None, Some(a), Some(c), Some(b)];
+    for rows in [sorted, shuffled] {
+        let mut expected = Vec::new();
+        for cell in &rows {
+            expected.push(match cell { Some(it) => it.to_local(&york), None => None });
+        }
+        let local = york.to_local_batch(&rows).unwrap();
+        assert_eq!(local, expected);
+        for choice in [Choice::Earliest, Choice::Latest] {
+            let mut resolved = Vec::new();
+            for cell in &local {
+                resolved.push(match cell { Some(it) => Some(it.to_utc(&york, choice).unwrap()), None => None });
+            }
+            assert_eq!(york.to_utc_batch(&local, choice), Ok(resolved));
+        }
+    }
+
+    let gap = LocalTime::new(seconds("2026-03-08T02:30:00"), 17).unwrap();
+    let fold = LocalTime::new(seconds("2026-11-01T01:30:00"), 23).unwrap();
+    let unique = b.to_local(&york);
+    assert_eq!(york.to_utc_batch(&[unique, None, Some(gap), Some(fold)], Choice::Only),
+        Err(BatchError { row: 2, error: LocalError::Skipped }));
+    assert_eq!(york.to_utc_batch(&[None, Some(fold), Some(gap)], Choice::Only),
+        Err(BatchError { row: 1, error: LocalError::Repeated }));
+    for choice in [Choice::Earliest, Choice::Latest] {
+        let values = [Some(fold), unique, None, Some(gap)];
+        let expected = vec![Some(fold.to_utc(&york, choice).unwrap()), Some(b), None, Some(gap.to_utc(&york, choice).unwrap())];
+        assert_eq!(york.to_utc_batch(&values, choice), Ok(expected));
+    }
+
+    let east = Zone::fixed(1, "E");
+    assert_eq!(east.to_local_batch(&[None, Some(a), Instant::new(i64::MAX, 0)]),
+        Err(BatchError { row: 2, error: LocalError::Range }));
+    assert_eq!(east.to_utc_batch(&[LocalTime::new(i64::MIN, 0), None], Choice::Only),
+        Err(BatchError { row: 0, error: LocalError::Range }));
+}
+
 fn main() {
+    batches();
     ticks();
     fractional_zones();
     calendar();

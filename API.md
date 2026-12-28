@@ -38,6 +38,25 @@ forward or backward. A repeated reading can have more than two matches.
 The [event log example](examples/ticks.rt) converts nanosecond timestamps
 to Tokyo time and back. Text parsing and formatting still use whole seconds.
 
+### Nullable batches
+
+Resolve one `Zone` for all rows, as in the [Sydney order log](examples/batch.rt).
+Input order can be arbitrary.
+
+| Call | Result |
+| --- | --- |
+| `zone.to_local_batch(rows: &[Option<Instant>])` | `Result<Vec<Option<LocalTime>>, BatchError>` |
+| `zone.to_utc_batch(rows: &[Option<LocalTime>], choice: Choice)` | `Result<Vec<Option<Instant>>, BatchError>` |
+
+A successful batch has one output per input, in order. Missing inputs stay
+missing. Every present value uses the corresponding scalar conversion,
+including the nanoseconds. An empty input gives an empty vector.
+
+The first failure returns `BatchError` with the zero-based `row` (including
+missing rows) and the `error` as a `LocalError`. UTC to local overflow gives
+`Range`. Local to UTC uses the same [choice](#choice) for every row.
+No partial vector is returned.
+
 ## Zone
 
 | Call | Result |

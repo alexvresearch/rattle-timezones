@@ -1,0 +1,23 @@
+-- Batch results are scalar conversions in input order. Every accepted row,
+-- including a null, contributes one output slot before the next error index.
+from Rattle.timezones.specs.Ticks use local_in, resolve_in
+from Rattle.timezones.types use batch-BatchError, ticks-Instant, ticks-LocalTime, zone-Choice, zone-LocalError, zone-Zone
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub local_batch : zone-Zone → List (Option ticks-LocalTime) → List (Option ticks-Instant)
+  → Result (List (Option ticks-LocalTime)) batch-BatchError
+local_batch _ output [] = Ok output
+local_batch zone output (None ∷ rest) = local_batch zone (output ++ [ None ]) rest
+local_batch zone output (Some it ∷ rest) = elim (local_in it zone) [
+    None ↦ Err (record { row = length output; error = zone-LocalError.Range })
+  | Some local ↦ local_batch zone (output ++ [ Some local ]) rest ]
+
+abbrev pub utc_batch : zone-Zone → zone-Choice → List (Option ticks-Instant) → List (Option ticks-LocalTime)
+  → Result (List (Option ticks-Instant)) batch-BatchError
+utc_batch _ _ output [] = Ok output
+utc_batch zone choice output (None ∷ rest) = utc_batch zone choice (output ++ [ None ]) rest
+utc_batch zone choice output (Some it ∷ rest) = elim (resolve_in it zone choice) [
+    Err error ↦ Err (record { row = length output; error = error })
+  | Ok utc ↦ utc_batch zone choice (output ++ [ Some utc ]) rest ]

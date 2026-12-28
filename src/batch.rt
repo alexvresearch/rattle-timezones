@@ -1,0 +1,50 @@
+//! Nullable timestamps in one already resolved zone.
+
+use crate::ticks::{Instant, LocalTime};
+use crate::zone::{Choice, LocalError, Zone};
+
+ghost { from std.List use [] };
+ghost { from std.Path use ◌≡◌ };
+
+/// The first failed conversion, counting rows from zero, including nulls.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct BatchError {
+    pub row: usize,
+    pub error: LocalError,
+}
+
+impl Zone {
+    /// One local reading per input instant. Only missing inputs give missing readings.
+    pub fn to_local_batch(&self, rows: &[Option<Instant>]) -> Result<Vec<Option<LocalTime>>, BatchError>
+        ensures { result ≡ specs.local_batch self.now [] rows.now }
+    {
+        let mut output = Vec::with_capacity(rows.len());
+        for cell in rows {
+            match cell {
+                None => output.push(None),
+                Some(instant) => match instant.to_local(self) {
+                    Some(local) => output.push(Some(local)),
+                    None => return Err(BatchError { row: output.len(), error: LocalError::Range }),
+                },
+            }
+        }
+        Ok(output)
+    }
+
+    /// Resolve local readings in row order with the same choice for every row.
+    pub fn to_utc_batch(&self, rows: &[Option<LocalTime>], choice: Choice) -> Result<Vec<Option<Instant>>, BatchError>
+        ensures { result ≡ specs.utc_batch self.now choice [] rows.now }
+    {
+        let mut output = Vec::with_capacity(rows.len());
+        for cell in rows {
+            match cell {
+                None => output.push(None),
+                Some(local) => match local.to_utc(self, choice) {
+                    Ok(instant) => output.push(Some(instant)),
+                    Err(error) => return Err(BatchError { row: output.len(), error }),
+                },
+            }
+        }
+        Ok(output)
+    }
+}

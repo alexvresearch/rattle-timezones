@@ -19,6 +19,8 @@ library covers.
 [Fractional times](API.md#fractional-times-unreleased-on-main) support
 exact tick conversion and ordering for UTC instants and local readings.
 Zone conversions keep the fraction through skipped and repeated readings.
+[Nullable batches](API.md#nullable-batches) reuse a zone and return either
+aligned results or the first failing row.
 
 [Bounded TZif input](API.md#bounded-tzif-input-unreleased-on-main) checks
 the file size and both headers before decoding newer files.

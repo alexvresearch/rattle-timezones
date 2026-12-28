@@ -1,0 +1,21 @@
+//! Show a Sydney order log across the April rollback. Keep UTC for joins.
+use timezones::{DateTime, Instant, TickUnit, Zone};
+
+fn main() {
+    let sydney = Zone::named("Australia/Sydney").unwrap();
+    let rows = [
+        Some(Instant::from_ticks(1_775_318_399_999, TickUnit::Milliseconds)),
+        None,
+        Some(Instant::from_ticks(1_775_318_400_001, TickUnit::Milliseconds)),
+    ];
+    let local = sydney.to_local_batch(&rows).unwrap();
+    for row in 0..rows.len() {
+        if let Some(value) = local[row] {
+            let (seconds, nanos) = value.parts();
+            let utc = rows[row].unwrap().to_ticks(TickUnit::Milliseconds).unwrap();
+            println!("{} ms UTC -> {} plus {} ms", utc, DateTime::at(seconds).to_text(), nanos / 1_000_000);
+        } else {
+            println!("missing time");
+        }
+    }
+}

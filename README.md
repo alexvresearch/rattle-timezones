@@ -81,6 +81,7 @@ Err(Skipped)
 
 | Program | What it shows |
 | --- | --- |
+| [batch.rt](examples/batch.rt) | Convert a nullable Sydney order log across a clock change (`main`) |
 | [ticks.rt](examples/ticks.rt) | Convert nanosecond logs to Tokyo time and back (`main`) |
 | [monthly.rt](examples/monthly.rt) | Monthly appointments across a short month and a clock change (unreleased on `main`) |
 | [meeting.rt](examples/meeting.rt) | One meeting on the clocks of four cities |

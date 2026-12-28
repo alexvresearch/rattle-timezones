@@ -8,6 +8,18 @@ from std.Bool use cond
 from std.List use [], ◌++◌
 from std.Path use ◌≡◌
 
+abbrev pub batch-impl-Zone-to_local_batch : goal.batch-impl-Zone-to_local_batch-given {0}
+batch-impl-Zone-to_local_batch = record {
+  loop-cell = λ now. specs.local_batch now.self.now now.output now.cell-iterator
+    ≡ specs.local_batch now.self.now [] now.rows.now;
+}
+
+abbrev pub batch-impl-Zone-to_utc_batch : goal.batch-impl-Zone-to_utc_batch-given {0}
+batch-impl-Zone-to_utc_batch = record {
+  loop-cell = λ now. specs.utc_batch now.self.now now.choice now.output now.cell-iterator
+    ≡ specs.utc_batch now.self.now now.choice [] now.rows.now;
+}
+
 abbrev pub rule-name_size : goal.rule-name_size-given {0}
 rule-name_size = record {
   loop-byte = λ now. record {
