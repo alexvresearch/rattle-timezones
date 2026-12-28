@@ -36,7 +36,33 @@ Offsets change on whole seconds. Each conversion uses the floor second
 and keeps the nanoseconds, including when a choice moves a skipped reading
 forward or backward. A repeated reading can have more than two matches.
 The [event log example](examples/ticks.rt) converts nanosecond timestamps
-to Tokyo time and back. Text parsing and formatting still use whole seconds.
+to Tokyo time and back.
+
+### Fractional text
+
+Use the same `TickUnit` for reading and writing. The local form is
+`YYYY-MM-DDThh:mm:ss.fff` with exactly 3 digits for milliseconds, 6
+for microseconds or 9 for nanoseconds. The year has four digits. The
+separator must be uppercase `T`. Seconds range from 00 to 59.
+
+| Call | Result |
+| --- | --- |
+| `LocalTime::parse(text, unit)` | `Result<LocalTime, TextError>` with no offset or zone attached. |
+| `local.to_text(unit)` | The local form as `Option<String>`. |
+| `Instant::parse_offset(text, unit)` | `Result<(Instant, i32), TextError>` with the offset in seconds east of UTC. |
+| `instant.to_offset_text(offset, unit)` | The reading at that offset and its suffix as `Option<String>`. |
+
+An instant requires a suffix of `Z`, `+hh:mm` or `-hh:mm`, with offsets
+strictly less than a day in magnitude. `-00:00` gives `TextError::Unknown`.
+A wrong width, lowercase `z` or seconds in the offset gives `TextError::Form`.
+An invalid date, time or numeric offset gives `TextError::Value`.
+
+Writers return `None` for precision loss, an unsupported offset, overflow
+or a local year outside 0000–9999. They verify the rendered text by
+reading it back, including the numeric offset. Zero offset writes as `Z`.
+The [ingestion example](examples/ingest.rt) distinguishes two events at
+the same local time using their offsets. `DateTime` and `Stamp` still
+use whole seconds.
 
 ### Nullable batches
 

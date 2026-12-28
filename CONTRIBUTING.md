@@ -40,6 +40,7 @@ bad indices, integer overflow, endless loops and panics.
 | [Calendar](specs/Calendar.antt) | `DateTime::at` gives a valid date and time for every `i64`, whose seconds are that number again |
 | [Rules](specs/Rules.antt) | Which of the latest scheduled start and end determines the kind of time, including ties |
 | [Files](specs/Files.antt) | The bytes of a TZif file to a zone, with each error |
+| [Fractions](specs/Fractions.antt) | Every successful fractional write parses back to the same value and, where supplied, the same offset |
 | [Texts](specs/Texts.antt) | The text of a time with an offset shows the reading at that second |
 | [Names](specs/Names.antt) | A name to the zone that its file describes |
 

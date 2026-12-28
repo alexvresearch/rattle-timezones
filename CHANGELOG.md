@@ -2,6 +2,9 @@
 
 ## Unreleased on `main`
 
+- Read and write fractional local times and timestamps with offsets at
+  millisecond, microsecond or nanosecond precision. Writers reject rounding.
+
 - `Zone::to_local_batch` and `Zone::to_utc_batch` convert nullable
   timestamp slices and identify the first row that fails.
 

@@ -19,6 +19,8 @@ library covers.
 [Fractional times](API.md#fractional-times-unreleased-on-main) support
 exact tick conversion and ordering for UTC instants and local readings.
 Zone conversions keep the fraction through skipped and repeated readings.
+[Fractional text](API.md#fractional-text) supports fixed widths of 3, 6
+or 9 digits and whole-minute offsets.
 [Nullable batches](API.md#nullable-batches) reuse a zone and return either
 aligned results or the first failing row.
 
@@ -38,9 +40,8 @@ also apply switches across New Year when selecting the offset and abbreviation.
 ## Next
 
 1. A zone for timestamp columns in [DataFrame](https://github.com/alexvresearch/rattle-dataframe).
-2. Parsing and formatting timestamps with fractional seconds.
-3. Dates in other patterns, such as `26 Dec 2026`.
-4. Text with the zone's name, as in `2026-12-26T18:30:00-05:00[America/New_York]`.
+2. Dates in other patterns, such as `26 Dec 2026`.
+3. Text with the zone's name, as in `2026-12-26T18:30:00-05:00[America/New_York]`.
 
 ## Updates of the database
 

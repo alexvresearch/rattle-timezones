@@ -1,0 +1,94 @@
+-- A fixed-width fractional profile. Local text has no suffix. UTC instants
+-- require an explicit uppercase Z or signed whole-minute offset.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from Rattle.timezones.specs.Bytes use Text, byte_at
+from Rattle.timezones.specs.Calendar use in_word, is_valid, seconds_in, seconds_of
+from Rattle.timezones.specs.Rules use in_i64, then_ok
+from Rattle.timezones.specs.Texts use Parsed, date_text, date_time, digits, offset, offset_size, offset_text, two_digits
+from Rattle.timezones.specs.Ticks use instant
+from Rattle.timezones.types use calendar-DateTime, text-TextError, ticks-Instant, ticks-LocalTime, ticks-TickUnit
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIntegers.Integer use eqb_ℤ, ℤ, ◌+ℤ◌, ◌-ℤ◌
+from native.Bool use eqb, ltb
+from native.List use drop, length, take
+from std.Bool use cond, true, ◌&&◌, ◌||◌
+from std.List use [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub fraction_width : ticks-TickUnit → ℕ
+fraction_width ticks-TickUnit.Milliseconds = 3
+fraction_width ticks-TickUnit.Microseconds = 6
+fraction_width ticks-TickUnit.Nanoseconds = 9
+
+abbrev pub scale_fraction : ticks-TickUnit → ℕ → ℕ
+scale_fraction ticks-TickUnit.Milliseconds n = n * 1000000
+scale_fraction ticks-TickUnit.Microseconds n = n * 1000
+scale_fraction ticks-TickUnit.Nanoseconds n = n
+
+abbrev pub fraction_at : ℤ → ℕ → Parsed ticks-LocalTime
+fraction_at seconds nanos = cond (ltb nanos 1000000000)
+  (Ok (record { seconds = seconds; nanos = nanos })) (Err text-TextError.Value)
+
+abbrev pub parse_local : Text → ticks-TickUnit → Parsed ticks-LocalTime
+parse_local bytes unit =
+  cond (eqb (length bytes) (20 + fraction_width unit) && eqb (byte_at bytes 10) 84 && eqb (byte_at bytes 19) 46)
+    (then_ok (date_time (take 19 bytes)) (λ reading.
+      elim (seconds_in reading) [
+        None ↦ Err text-TextError.Range
+      | Some seconds ↦ then_ok (digits (drop 20 bytes)) (λ n. fraction_at seconds (scale_fraction unit n)) ]))
+    (Err text-TextError.Form)
+
+abbrev pub offset_instant : ticks-LocalTime → ℤ → Parsed (ticks-Instant × ℤ)
+offset_instant local ahead =
+  let utc = local.seconds -ℤ ahead in
+  cond (in_word utc)
+    (elim (instant utc local.nanos) [ None ↦ Err text-TextError.Value | Some it ↦ Ok (it, ahead) ])
+    (Err text-TextError.Range)
+
+abbrev pub parse_instant : Text → ticks-TickUnit → Parsed (ticks-Instant × ℤ)
+parse_instant bytes unit =
+  let size = offset_size bytes in
+  let end = length bytes - size in
+  cond (ltb (length bytes) size || eqb (byte_at bytes end) 122) (Err text-TextError.Form)
+    (then_ok (parse_local (take end bytes) unit) (λ local.
+      then_ok (offset (drop end bytes)) (λ ahead. offset_instant local ahead)))
+
+abbrev pub triple : ℕ → Text
+triple n = (48 + n / 100) ∷ two_digits (n % 100)
+
+abbrev pub fraction_text : ℕ → ticks-TickUnit → Text
+fraction_text nanos unit =
+  let ms = triple (nanos / 1000000 % 1000) in
+  let us = triple (nanos / 1000 % 1000) in
+  let ns = triple (nanos % 1000) in
+  elim unit [
+      ticks-TickUnit.Milliseconds ↦ ms
+    | ticks-TickUnit.Microseconds ↦ ms ++ us
+    | ticks-TickUnit.Nanoseconds ↦ ms ++ us ++ ns ]
+
+abbrev pub render_time : calendar-DateTime → ℕ → ticks-TickUnit → Text
+render_time reading nanos unit = date_text reading ++ [ 46 ] ++ fraction_text nanos unit
+
+-- Only publish a candidate when decoding it recovers the entire value.
+abbrev pub check_local : ticks-LocalTime → ticks-TickUnit → Text → Option Text
+check_local it unit bytes = elim (parse_local bytes unit) [
+    Err _ ↦ None
+  | Ok found ↦ cond (eqb_ℤ found.seconds it.seconds && eqb found.nanos it.nanos) (Some bytes) None ]
+
+abbrev pub check_instant : ticks-Instant → ℤ → ticks-TickUnit → Text → Option Text
+check_instant it ahead unit bytes = elim (parse_instant bytes unit) [
+    Err _ ↦ None
+  | Ok found ↦ cond (eqb_ℤ found.0.seconds it.seconds && eqb found.0.nanos it.nanos && eqb_ℤ found.1 ahead) (Some bytes) None ]
+
+abbrev pub LocalWritten : ticks-LocalTime → ticks-TickUnit → Option Text → Type 0
+LocalWritten it unit result =
+  (reading : calendar-DateTime) × (is_valid reading ≡ true) × (seconds_of reading ≡ it.seconds)
+  × (result ≡ check_local it unit (render_time reading it.nanos unit))
+
+abbrev pub InstantWritten : ticks-Instant → ℤ → ticks-TickUnit → Option Text → Type 0
+InstantWritten it ahead unit result = elim (offset_text ahead) [
+    None ↦ result ≡ None
+  | Some tail ↦ elim (in_i64 (it.seconds +ℤ ahead)) [
+      None ↦ result ≡ None
+    | Some seconds ↦ (reading : calendar-DateTime) × (is_valid reading ≡ true) × (seconds_of reading ≡ seconds)
+      × (result ≡ check_instant it ahead unit (render_time reading it.nanos unit ++ tail)) ] ]

@@ -2,9 +2,10 @@
 
 use crate::bytes::{after, before, byte_at, is_digit};
 use crate::calendar::DateTime;
+use crate::ticks::{Instant, LocalTime, TickUnit};
 
 ghost { from Prim.Native.Nat use ◌+◌, ◌≤◌, ◌<◌ };
-ghost { from RattleGenerated.Prelude use Ok, Err, ⊤ };
+ghost { from RattleGenerated.Prelude use Ok, Err, Some, None, ⊤ };
 ghost { from std.List use ◌++◌ };
 ghost { from std.Path use ◌≡◌ };
 
@@ -228,5 +229,113 @@ impl DateTime {
         push_part(&mut text, ':', self.minute % 100);
         push_part(&mut text, ':', self.second % 100);
         text
+    }
+}
+
+fn fraction_width(unit: TickUnit) -> usize
+    ensures value { result ≡ specs.fraction_width unit }
+    ensures small { result ≤ 9 }
+{
+    match unit {
+        TickUnit::Milliseconds => 3,
+        TickUnit::Microseconds => 6,
+        TickUnit::Nanoseconds => 9,
+    }
+}
+
+fn parse_local(bytes: &[u8], unit: TickUnit) -> Result<LocalTime, TextError>
+    ensures { result ≡ specs.parse_local bytes.now unit }
+{
+    if bytes.len() != 20 + fraction_width(unit) || byte_at(bytes, 10) != b'T' || byte_at(bytes, 19) != b'.' {
+        return Err(TextError::Form);
+    }
+    let reading = date_time(before(bytes, 19))?;
+    let Some(seconds) = reading.seconds() else { return Err(TextError::Range); };
+    let n = digits(after(bytes, 20))?;
+    let nanos = match unit {
+        TickUnit::Milliseconds => n * 1_000_000,
+        TickUnit::Microseconds => n * 1000,
+        TickUnit::Nanoseconds => n,
+    };
+    if nanos >= 1_000_000_000 { return Err(TextError::Value); }
+    LocalTime::new(seconds, nanos as u32).ok_or(TextError::Value)
+}
+
+fn push_triple(text: &mut String, n: u64)
+    requires small { n ≤ 999 }
+    ensures { text.new ≡ text.old ++ specs.triple n }
+{
+    push_digit(text, n / 100);
+    push_pair(text, n % 100);
+}
+
+fn render_time(reading: DateTime, nanos: u32, unit: TickUnit) -> String
+    ensures { result ≡ specs.render_time reading nanos unit }
+{
+    let mut text = reading.to_text();
+    text.push('.');
+    let n = nanos as u64;
+    push_triple(&mut text, n / 1_000_000 % 1000);
+    match unit {
+        TickUnit::Milliseconds => {}
+        TickUnit::Microseconds => push_triple(&mut text, n / 1000 % 1000),
+        TickUnit::Nanoseconds => {
+            push_triple(&mut text, n / 1000 % 1000);
+            push_triple(&mut text, n % 1000);
+        }
+    }
+    text
+}
+
+impl LocalTime {
+    /// A four-digit date and time with exactly 3, 6 or 9 fractional digits.
+    pub fn parse(text: &str, unit: TickUnit) -> Result<LocalTime, TextError>
+        ensures { result ≡ specs.parse_local text.now unit }
+    { parse_local(text.as_bytes(), unit) }
+
+    /// Return text only if the chosen width can represent the full reading.
+    pub fn to_text(&self, unit: TickUnit) -> Option<String>
+        ensures format { specs.LocalWritten self.now unit result }
+        ensures same { elim result [ None ↦ ⊤ | Some bytes ↦ specs.parse_local bytes unit ≡ Ok self.now ] }
+    {
+        let (seconds, nanos) = self.parts();
+        let text = render_time(DateTime::at(seconds), nanos, unit);
+        let Ok(found) = LocalTime::parse(text.as_str(), unit) else { return None; };
+        let (s, n) = found.parts();
+        if s == seconds && n == nanos { Some(text) } else { None }
+    }
+}
+
+impl Instant {
+    /// Read fractional local text followed by Z or a signed whole-minute offset.
+    pub fn parse_offset(text: &str, unit: TickUnit) -> Result<(Instant, i32), TextError>
+        ensures { result ≡ specs.parse_instant text.now unit }
+    {
+        let bytes = text.as_bytes();
+        let size = offset_size(bytes);
+        if bytes.len() < size { return Err(TextError::Form); }
+        let end = bytes.len() - size;
+        if byte_at(bytes, end) == b'z' { return Err(TextError::Form); }
+        let local = parse_local(before(bytes, end), unit)?;
+        let ahead = offset(after(bytes, end))?;
+        let (seconds, nanos) = local.parts();
+        let Some(utc) = seconds.checked_sub(ahead as i64) else { return Err(TextError::Range); };
+        let Some(it) = Instant::new(utc, nanos) else { return Err(TextError::Value); };
+        Ok((it, ahead))
+    }
+
+    /// Write a lossless timestamp at the given offset in seconds east of UTC.
+    pub fn to_offset_text(&self, ahead: i32, unit: TickUnit) -> Option<String>
+        ensures format { specs.InstantWritten self.now ahead unit result }
+        ensures same { elim result [ None ↦ ⊤ | Some bytes ↦ specs.parse_instant bytes unit ≡ Ok (self.now, ahead) ] }
+    {
+        let Some(tail) = offset_text(ahead) else { return None; };
+        let (seconds, nanos) = self.parts();
+        let Some(local) = seconds.checked_add(ahead as i64) else { return None; };
+        let mut text = render_time(DateTime::at(local), nanos, unit);
+        text.push_str(tail.as_str());
+        let Ok((found, offset)) = Instant::parse_offset(text.as_str(), unit) else { return None; };
+        let (s, n) = found.parts();
+        if s == seconds && n == nanos && offset == ahead { Some(text) } else { None }
     }
 }

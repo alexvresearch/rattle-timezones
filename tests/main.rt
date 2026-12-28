@@ -531,7 +531,47 @@ fn batches() {
         Err(BatchError { row: 0, error: LocalError::Range }));
 }
 
+fn fractional_text() {
+    let ms = TickUnit::Milliseconds;
+    let us = TickUnit::Microseconds;
+    let ns = TickUnit::Nanoseconds;
+    assert_eq!(Instant::parse_offset("1970-01-01T00:59:59.999999999+01:00", ns), Ok((Instant::from_ticks(-1, ns), 3600)));
+    let event = Instant::from_ticks(-1, ns);
+    assert_eq!(event.to_offset_text(3600, ns).unwrap(), "1970-01-01T00:59:59.999999999+01:00".to_string());
+    assert_eq!(event.to_offset_text(0, us), None);
+    assert_eq!(event.to_offset_text(1, ns), None);
+    assert_eq!(event.to_offset_text(86400, ns), None);
+    assert_eq!(Instant::new(i64::MAX, 0).unwrap().to_offset_text(60, ms), None);
+    assert_eq!(LocalTime::new(i64::MIN, 0).unwrap().to_text(ns), None);
+
+    for (text, unit) in [
+        ("0000-02-29T00:00:00.001Z", ms),
+        ("2024-02-29T23:59:59.000012-03:30", us),
+        ("9999-12-31T23:59:59.000000001+05:45", ns),
+    ] {
+        let (utc, offset) = Instant::parse_offset(text, unit).unwrap();
+        assert_eq!(utc.to_offset_text(offset, unit).unwrap(), text.to_string());
+    }
+    let local = LocalTime::parse("2026-03-08T02:30:00.000001", us).unwrap();
+    assert_eq!(local.parts(), (seconds("2026-03-08T02:30:00"), 1000));
+    assert_eq!(local.to_text(us).unwrap(), "2026-03-08T02:30:00.000001".to_string());
+    assert_eq!(local.to_text(ms), None);
+    assert_eq!(Instant::parse_offset("2026-01-01T00:00:00.000-00:00", ms), Err(TextError::Unknown));
+    assert_eq!(Instant::parse_offset("2026-01-01T00:00:00.000+24:00", ms), Err(TextError::Value));
+    assert_eq!(Instant::parse_offset("2026-02-29T00:00:00.000Z", ms), Err(TextError::Value));
+    assert_eq!(Instant::parse_offset("2026-01-01T00:00:60.000Z", ms), Err(TextError::Value));
+    for text in [
+        "2026-01-01T00:00:00.000+01:00:01", "2026-01-01T00:00:00.000z", "2026-01-01 00:00:00.000Z",
+        "2026-01-01T00:00:00.0000Z", "2026-01-01T00:00:00.00Z", "2026-01-01T00:00:00.0x0Z",
+        "2026-01-01T00:00:00.000", "2026-01-01T00:00:00Z", "",
+    ] {
+        assert_eq!(Instant::parse_offset(text, ms), Err(TextError::Form));
+    }
+    assert_eq!(Instant::parse_offset("2026-01-01T00:00:00.0000000000Z", ns), Err(TextError::Form));
+}
+
 fn main() {
+    fractional_text();
     batches();
     ticks();
     fractional_zones();
