@@ -50,7 +50,7 @@ bad indices, integer overflow, endless loops and panics.
 | [Schedule](specs/Schedule.antt) | Compare presence, each exact candidate and the policy result with metadata. Include only changed rows in source order with their original indices. |
 | [Batches](specs/Batches.antt) | Scalar conversions in order, with one slot for each null or the index and cause of the first failure |
 | [Ticks](specs/Ticks.antt) | Signed tick counts split into floor seconds and normalized nanoseconds. Zone conversions keep the fraction on every match and preserve the order of the whole-second results. |
-| [Calendar](specs/Calendar.antt) | `DateTime::at` gives a valid date and time for every `i64`, whose seconds are that number again |
+| [Calendar](specs/Calendar.antt) | `DateTime::at` gives a valid date and time for every `i64`, whose seconds are that number again. Moving a date by months or years gives a real date, with the day cut to the last one of the month |
 | [Rules](specs/Rules.antt) | Which of the latest scheduled start and end determines the kind of time, including ties |
 | [Changes](specs/Changes.antt) | `next_change` and `previous_change` find the nearest change, or there is none that an `i64` can hold. A page has every change from its start to where the next page starts, once and in order. This holds for every zone whose rule passes `Rule::is_usual`, which all parsed rules and all files do |
 | [Files](specs/Files.antt) | The bytes of a TZif file to a zone, with each error |

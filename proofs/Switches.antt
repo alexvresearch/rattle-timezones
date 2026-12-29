@@ -28,7 +28,7 @@ cycle-leap year m =
 
 -- ---- Days of a year
 
-month-gap : (leap : Bool) (month : ℕ) → 1 ≤ month → month ≤ 12
+pub month-gap : (leap : Bool) (month : ℕ) → 1 ≤ month → month ≤ 12
   → (month_start leap month + 28 ≤ month_start leap (month + 1)) × ((month_start leap (month + 1) ≤ 366) × (month_start leap month ≤ 335))
 month-gap leap month low high = grind
 

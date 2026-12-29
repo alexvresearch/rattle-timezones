@@ -4,6 +4,7 @@ ghost { from Prim.Native.Nat use ◌+◌, ◌≤◌, ◌<◌ };
 ghost { from RattleIntegers.Integer use ◌-ℤ◌, ◌+ℤ◌, ◌*ℤ◌, pos };
 ghost { from std.Path use ◌≡◌ };
 ghost { from std.Bool use true };
+ghost { from RattleGenerated.Prelude use Err, Ok, ⊤ };
 
 /// Days in 400 years.
 pub(crate) const CYCLE: u64 = 146097;
@@ -191,6 +192,7 @@ impl DateTime {
     /// in the target month, use its last day.
     pub fn add_months(&self, months: i64) -> Result<DateTime, CalendarError>
         ensures { result ≡ specs.shift_months self.now months }
+        ensures valid { elim result [ Err _ ↦ ⊤ | Ok it ↦ specs.is_valid it ≡ true ] }
     {
         self.shift(0, months)
     }
@@ -198,12 +200,14 @@ impl DateTime {
     /// Move by whole years. February 29 becomes February 28 in a common year.
     pub fn add_years(&self, years: i64) -> Result<DateTime, CalendarError>
         ensures { result ≡ specs.shift_months self.now (years *ℤ pos 12) }
+        ensures valid { elim result [ Err _ ↦ ⊤ | Ok it ↦ specs.is_valid it ≡ true ] }
     {
         self.shift(years, 0)
     }
 
     fn shift(&self, years: i64, months: i64) -> Result<DateTime, CalendarError>
         ensures { result ≡ specs.shift_months self.now (years *ℤ pos 12 +ℤ months) }
+        ensures valid { elim result [ Err _ ↦ ⊤ | Ok it ↦ specs.is_valid it ≡ true ] }
     {
         if !self.is_valid() { return Err(CalendarError::Invalid); }
         // Count from January of the earliest supported year so division is

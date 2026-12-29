@@ -1,0 +1,71 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Dates {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌≤◌
+from RattleIntegers.Proofs.Integer use integers
+from Rattle.timezones.crate.needs use calendar-impl-DateTime-shift-returns-clause-valid-goal
+from Rattle.timezones.crate.proofs.Switches use month-gap
+from Rattle.timezones.specs use is_leap, is_near, is_valid, month_start, shift_months, year_number
+from Rattle.timezones.types use calendar-CalendarError, calendar-DateTime
+from RattleGenerated.Prelude use Err, Ok, Result, ⊤
+from RattleIntegers.Integer use leb_ℤ, neg_ℤ, pos, positive_part, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌≤ℤ◌
+from native.Bool use leb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- A date moved by months is a real date.
+abbrev Real : Result calendar-DateTime calendar-CalendarError → Type 0
+Real result = elim result [ Err _ ↦ ⊤ | Ok it ↦ is_valid it ≡ true ]
+
+capped : (day last : ℕ) → 1 ≤ day → 1 ≤ last → (1 ≤ cond (leb day last) day last) × (cond (leb day last) day last ≤ last)
+capped day last one two = decide (leb day last) refl
+  where
+    decide : (is : Bool) → leb day last ≡ is → (1 ≤ cond is day last) × (cond is day last ≤ last)
+    decide true is = (one, grind only is)
+    decide false is = (two, omega)
+
+year-near : (index : ℤ) → pos 0 ≤ℤ index → index ≤ℤ pos 7200000000011 → is_near (pos (positive_part index / 12) -ℤ pos 300000000000) ≡ true
+year-near index low high =
+  let year = pos (positive_part index / 12) -ℤ pos 300000000000 in
+  let a : neg_ℤ (pos 300000000000) ≤ℤ year = omega (integers, low, high) in let b : year ≤ℤ pos 300000000000 = omega (integers, low, high) in grind only (a, b)
+
+moved-real : (it : calendar-DateTime) (months : ℤ) → Real (shift_months it months)
+moved-real it months = decide (is_valid it) refl (leb_ℤ (pos 0) index) refl (leb_ℤ index (pos 7200000000011)) refl
+  where
+    index : ℤ
+    index = (it.year +ℤ pos 300000000000) *ℤ pos 12 +ℤ pos (it.month - 1) +ℤ months
+    year : ℤ
+    year = pos (positive_part index / 12) -ℤ pos 300000000000
+    month : ℕ
+    month = positive_part index % 12 + 1
+    leap : Bool
+    leap = is_leap (year_number year)
+    last : ℕ
+    last = month_start leap (month + 1) - month_start leap month
+    moved : calendar-DateTime
+    moved = record { year = year; month = month; day = cond (leb it.day last) it.day last; hour = it.hour; minute = it.minute; second = it.second }
+    decide : (valid : Bool) → is_valid it ≡ valid → (low : Bool) → leb_ℤ (pos 0) index ≡ low → (high : Bool) → leb_ℤ index (pos 7200000000011) ≡ high → Real (shift_months it months)
+    decide false a _ _ _ _ = subst Real (let is : Err calendar-CalendarError.Invalid ≡ shift_months it months = grind only a in is) tt
+    decide true a false b _ _ = subst Real (let is : Err calendar-CalendarError.Range ≡ shift_months it months = grind only (a, b) in is) tt
+    decide true a true b false c = subst Real (let is : Err calendar-CalendarError.Range ≡ shift_months it months = grind only (a, b, c) in is) tt
+    decide true a true b true c =
+      let near = year-near index (grind only b) (grind only c) in
+      let first : 1 ≤ month = omega in let twelfth : month ≤ 12 = omega in
+      let (gap, _) = month-gap {𝓁} leap month first twelfth in
+      let some : 1 ≤ last = omega gap in
+      let (one, most) = capped it.day last (let day : 1 ≤ it.day = grind only a in day) some in
+      let fits : month_start leap month + cond (leb it.day last) it.day last ≤ month_start leap (month + 1) = omega (gap, most) in
+      let real : is_valid moved ≡ true = grind only (a, near, first, twelfth, one, fits) in
+      subst Real (let is : Ok moved ≡ shift_months it months = grind only (a, b, c) in is) real
+
+pub calendar-impl-DateTime-shift-returns-clause-valid : calendar-impl-DateTime-shift-returns-clause-valid-goal {𝓁}
+calendar-impl-DateTime-shift-returns-clause-valid known = decide
+  where
+    self : calendar-DateTime
+    self = known.args.self.now
+    months : ℤ
+    months = known.args.years *ℤ pos 12 +ℤ known.args.months
+    result : calendar-DateTime
+    result = record { year = known.year.result; month = known.month.result; day = known.min.result; hour = self.hour; minute = self.minute; second = self.second }
+    decide : is_valid result ≡ true
+    decide = subst Real (let is : shift_months self months ≡ Ok result = grind auto in is) (moved-real self months)

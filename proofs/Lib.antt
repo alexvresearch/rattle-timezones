@@ -5,6 +5,7 @@ pub mod Catalog
 pub mod Switches
 pub mod Finds
 pub mod Complete
+pub mod Dates
 pub mod Parsed
 pub mod Promises
 pub mod Zones

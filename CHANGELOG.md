@@ -2,6 +2,8 @@
 
 ## Unreleased on `main`
 
+The tests and examples of 0.1.1 build and pass unchanged.
+
 - [database.py](tools/database.py) builds the zone tables from the IANA
   source, twice, and compares the bytes. A [record](tools/database.txt) has
   the SHA-256 of the source and of the tables. The tables didn't change.
@@ -67,6 +69,7 @@
 - `DateTime::add_months` and `add_years` keep the time of day and clamp to the
   last day of the target month when needed. `days_until` counts calendar days.
   `CalendarError` distinguishes invalid input from an out-of-range result.
+  A date moved this way is proved to be a real one.
 
 ## 0.1.1
 
