@@ -54,8 +54,7 @@ pub struct ZoneCatalog {
 impl ZoneCatalog {
     /// Borrow the library's built-in tables without decoding any file.
     pub fn bundled() -> ZoneCatalog
-        ensures count { length result.entries.now ≡ 597 }
-        ensures files { length result.blobs.now ≡ 344 }
+        ensures { specs.Built_in result.entries.now result.blobs.now }
     {
         ZoneCatalog { entries: names(), blobs: files() }
     }
@@ -112,7 +111,8 @@ impl Zone {
 
 /// The name of every zone, in the order of their bytes.
 pub fn zone_names() -> Vec<&'static str>
-    ensures { length result ≡ 597 }
+    ensures count { length result ≡ 597 }
+    ensures once { specs.Once result }
 {
     ZoneCatalog::bundled().names()
 }

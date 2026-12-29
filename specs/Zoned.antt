@@ -4,7 +4,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from Rattle.core.specs.Traits.Cmp use text_eq
 from Rattle.timezones.specs.Bytes use Text, byte_at, spelling
 from Rattle.timezones.specs.Fractions use InstantWritten, parse_instant
-from Rattle.timezones.specs.Names use lookup
+from Rattle.timezones.specs.Names use Built_in, lookup
 from Rattle.timezones.specs.Texts use StampText, parse_stamp
 from Rattle.timezones.specs.Ticks use instant, local_in
 from Rattle.timezones.specs.Zones use offset_at
@@ -76,7 +76,7 @@ parse_zoned bytes unit names files = elim (bracket 0 bytes) [
 
 abbrev pub ZonedFromTable : Text → Option ticks-TickUnit → ZonedResult → Type 0
 ZonedFromTable bytes unit result = (names : NamedTable) × (files : List (RefValue Text))
-  × (result ≡ parse_zoned bytes unit names files)
+  × Built_in names files × (result ≡ parse_zoned bytes unit names files)
 
 abbrev pub check_stamp : ticks-Instant → ticks-LocalTime → ℤ → Text → Option ticks-TickUnit → NamedTable → List (RefValue Text) → Text → Option Text
 check_stamp utc local ahead name unit names files text =
@@ -110,4 +110,4 @@ WriteZoned utc name unit names files result = elim (lookup name names files) [
 
 abbrev pub ZonedWritten : ticks-Instant → Text → Option ticks-TickUnit → Option Text → Type 0
 ZonedWritten utc name unit result = (names : NamedTable) × (files : List (RefValue Text))
-  × WriteZoned utc name unit names files result
+  × Built_in names files × WriteZoned utc name unit names files result

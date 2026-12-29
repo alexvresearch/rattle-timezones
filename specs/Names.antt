@@ -1,5 +1,5 @@
 -- Zones by name.
-from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.Nat use ◌<◌, ℕ, ◌+◌
 from Rattle.core.specs.Traits.Cmp use text_eq
 from Rattle.timezones.specs.Bytes use Text
 from Rattle.timezones.specs.Files use read_zone
@@ -27,10 +27,6 @@ read_at files number = elim (get_elem? files number) [ Some file ↦ good (read_
 abbrev pub lookup : Text → List (RefValue Text × ℕ) → List (RefValue Text) → Option zone-Zone
 lookup name names files = elim (find name names) [ Some number ↦ read_at files number | None ↦ None ]
 
--- A contract can't name the tables in the library, so it only says that there are such tables.
-abbrev pub FromTable : Text → Option zone-Zone → Type 0
-FromTable name result = (names : List (RefValue Text × ℕ)) × (files : List (RefValue Text)) × (result ≡ lookup name names files)
-
 -- Keep references to the exact spellings of the lookup table, in order.
 abbrev pub catalog_keys : List (RefValue Text × ℕ) → List (RefValue Text)
 catalog_keys [] = []
@@ -51,6 +47,33 @@ valid_keys catalog prior (key ∷ rest) =
     elim (lookup key.now catalog.entries.now catalog.blobs.now) [
         None ↦ false
       | Some _ ↦ valid_keys catalog key.now rest ]
+
+-- The same order without looking anything up.
+abbrev pub ordered_keys : Text → List (RefValue Text) → Bool
+ordered_keys _ [] = true
+ordered_keys prior (key ∷ rest) = precedes_at prior key.now 0 && ordered_keys key.now rest
+
+-- Every number is one of `count` places.
+abbrev pub all_below : ℕ → List (RefValue Text × ℕ) → Bool
+all_below count [] = true
+all_below count (entry ∷ rest) = ltb entry.1 count && all_below count rest
+
+-- No name is there twice.
+abbrev pub Once : List (RefValue Text) → Type 0
+Once keys = (i j : ℕ) (a b : RefValue Text) → get_elem? keys i ≡ Some a → get_elem? keys j ≡ Some b → a.now ≡ b.now → i ≡ j
+
+-- Each name leads to its own entry, and that to one of `count` files.
+abbrev pub Resolves : ℕ → List (RefValue Text × ℕ) → Type 0
+Resolves count entries = (i : ℕ) (entry : RefValue Text × ℕ) → get_elem? entries i ≡ Some entry → (find entry.0.now entries ≡ Some entry.1) × (entry.1 < count)
+
+-- What is known of the tables in the library.
+abbrev pub Built_in : List (RefValue Text × ℕ) → List (RefValue Text) → Type 0
+Built_in names files =
+    (length names ≡ 597) × (length files ≡ 344) × (ordered_keys [] (catalog_keys names) ≡ true) × Once (catalog_keys names) × Resolves 344 names
+
+-- A contract can't name the tables in the library, so it says that there are such tables.
+abbrev pub FromTable : Text → Option zone-Zone → Type 0
+FromTable name result = (names : List (RefValue Text × ℕ)) × (files : List (RefValue Text)) × Built_in names files × (result ≡ lookup name names files)
 
 abbrev pub valid_catalog : names-ZoneCatalog → Bool
 valid_catalog catalog = valid_keys catalog [] (catalog_keys catalog.entries.now)

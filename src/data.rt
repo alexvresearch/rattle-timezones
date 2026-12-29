@@ -12,7 +12,9 @@ pub fn release() -> &'static str
 }
 
 pub(crate) fn names() -> &'static [(&'static str, usize)]
-    ensures { length result.now ≡ 597 }
+    ensures count { length result.now ≡ 597 }
+    ensures ordered { specs.ordered_keys [] (specs.catalog_keys result.now) ≡ true }
+    ensures inside { specs.all_below 344 result.now ≡ true }
 {
     &NAMES
 }

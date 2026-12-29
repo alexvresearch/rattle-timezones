@@ -45,7 +45,7 @@ bad indices, integer overflow, endless loops and panics.
 | [Patterns](specs/Patterns.antt) | Date and local timestamp patterns report byte positions for compilation and parsing errors. Every successful write parses back to the same date and time. |
 | [Texts](specs/Texts.antt) | The text of a time with an offset shows the reading at that second |
 | [Zoned](specs/Zoned.antt) | Given the name and file tables, parsing checks the offset at the candidate instant and returns the zone's reading with the original name. Both whole-second and fractional text parse back to the same instant, reading, offset and exact name |
-| [Names](specs/Names.antt) | For one catalog, enumeration projects the lookup keys in order. Validation checks strict byte order, nonempty names and successful lookup of every key. |
+| [Names](specs/Names.antt) | For one catalog, enumeration projects the lookup keys in order. Validation checks strict byte order, nonempty names and successful lookup of every key. The 597 built-in names are proved to be in strict order, so none is there twice, and each one finds its own entry, whose file is one of the 344. That every built-in file decodes is tested. |
 
 ### What is not proved
 

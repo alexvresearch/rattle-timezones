@@ -1,15 +1,17 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub mod Bytes
+pub mod Catalog
 pub mod Zones
-from Rattle.timezones.crate.needs use names-impl-Instant-to_zoned_text-returns-goal, names-impl-Instant-to_zoned_seconds-returns-goal, names-render_stamp-returns-clause-format-goal, names-impl-Zone-named-returns-goal, names-impl-ZonedStamp-parse-returns-goal, names-impl-ZonedStamp-parse_seconds-returns-goal, text-impl-LocalTime-to_text-returns-clause-format-goal
+from Rattle.timezones.crate.needs use names-impl-Instant-to_zoned_text-returns-goal, names-impl-Instant-to_zoned_seconds-returns-goal, names-render_stamp-returns-clause-format-goal, names-impl-Zone-named-returns-goal, names-impl-ZoneCatalog-bundled-returns-goal, names-impl-ZonedStamp-parse-returns-goal, names-impl-ZonedStamp-parse_seconds-returns-goal, text-impl-LocalTime-to_text-returns-clause-format-goal
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.timezones.crate.proofs.Catalog use built
 from std.List use append-nil, append_assoc
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
 
 pub names-impl-Zone-named-returns : names-impl-Zone-named-returns-goal {𝓁}
-names-impl-Zone-named-returns known = (known.bundled.result.entries.now, known.bundled.result.blobs.now, grind auto)
+names-impl-Zone-named-returns known = (known.bundled.result.entries.now, known.bundled.result.blobs.now, known.bundled.ensures.value, grind auto)
 
 -- Use the actual calendar reading as the witness, even if the precision check fails.
 pub text-impl-LocalTime-to_text-returns-clause-format : text-impl-LocalTime-to_text-returns-clause-format-goal {𝓁}
@@ -17,17 +19,25 @@ text-impl-LocalTime-to_text-returns-clause-format known =
   (known.at.result, known.at.ensures.valid, grind auto, grind auto)
 
 pub names-impl-ZonedStamp-parse-returns : names-impl-ZonedStamp-parse-returns-goal {𝓁}
-names-impl-ZonedStamp-parse-returns known = (known.names.result.now, known.files.result.now, grind auto)
+names-impl-ZonedStamp-parse-returns known =
+  (known.names.result.now, known.files.result.now, built known.names.result.now known.files.result.now known.names.ensures.count known.names.ensures.ordered known.names.ensures.inside known.files.ensures.value, grind auto)
 
 pub names-impl-Instant-to_zoned_text-returns : names-impl-Instant-to_zoned_text-returns-goal {𝓁}
-names-impl-Instant-to_zoned_text-returns known = (known.names.result.now, known.files.result.now, grind auto)
+names-impl-Instant-to_zoned_text-returns known =
+  (known.names.result.now, known.files.result.now, built known.names.result.now known.files.result.now known.names.ensures.count known.names.ensures.ordered known.names.ensures.inside known.files.ensures.value, grind auto)
 
 pub names-render_stamp-returns-clause-format : names-render_stamp-returns-clause-format-goal {𝓁}
 names-render_stamp-returns-clause-format known =
   (known.write_prefix-text.result, known.write_prefix-text.ensures.format, grind auto)
 
 pub names-impl-ZonedStamp-parse_seconds-returns : names-impl-ZonedStamp-parse_seconds-returns-goal {𝓁}
-names-impl-ZonedStamp-parse_seconds-returns known = (known.names.result.now, known.files.result.now, grind auto)
+names-impl-ZonedStamp-parse_seconds-returns known =
+  (known.names.result.now, known.files.result.now, built known.names.result.now known.files.result.now known.names.ensures.count known.names.ensures.ordered known.names.ensures.inside known.files.ensures.value, grind auto)
 
 pub names-impl-Instant-to_zoned_seconds-returns : names-impl-Instant-to_zoned_seconds-returns-goal {𝓁}
-names-impl-Instant-to_zoned_seconds-returns known = (known.names.result.now, known.files.result.now, grind auto)
+names-impl-Instant-to_zoned_seconds-returns known =
+  (known.names.result.now, known.files.result.now, built known.names.result.now known.files.result.now known.names.ensures.count known.names.ensures.ordered known.names.ensures.inside known.files.ensures.value, grind auto)
+
+pub names-impl-ZoneCatalog-bundled-returns : names-impl-ZoneCatalog-bundled-returns-goal {𝓁}
+names-impl-ZoneCatalog-bundled-returns known =
+  built known.names.result.now known.files.result.now known.names.ensures.count known.names.ensures.ordered known.names.ensures.inside known.files.ensures.value

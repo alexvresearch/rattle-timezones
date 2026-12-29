@@ -6,7 +6,8 @@
   and a 24-hour clock, reporting byte positions for invalid fields.
 
 - `ZoneCatalog` lists and resolves names from one catalog. Validate the
-  bundled tables or load checked static TZif tables with aliases.
+  bundled tables or load checked static TZif tables with aliases. The
+  bundled names are proved to be unique and to find their own entries.
 
 - `ZonedStamp::parse_seconds` and `Instant::to_zoned_seconds` read and
   write bracketed zone names at whole seconds without rounding.

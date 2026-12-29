@@ -1,0 +1,154 @@
+-- In a table whose names are in strict order, each name is there once and finds its own entry.
+mod Catalog where
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.timezones.specs.Bytes use Text
+from Rattle.timezones.specs.Names use all_below, Built_in, catalog_keys, find, ordered_keys, precedes_at
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from native.Bool use eqb, ltb
+from native.List use drop, get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from Rattle.core.specs.Lemmas.Text.Pattern use text_eq-eq
+from Rattle.core.specs.Traits.Cmp use text_eq
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The same order without places.
+abbrev before : Text → Text → Bool
+before [] [] = false
+before [] (_ ∷ _) = true
+before (_ ∷ _) [] = false
+before (a ∷ left) (b ∷ right) = cond (eqb a b) (before left right) (ltb a b)
+
+same-order : (left right : Text) (i : ℕ) → precedes_at left right i ≡ before left (drop i right)
+same-order [] right i = empty right i
+  where
+    empty : (right : Text) (i : ℕ) → ltb i (length right) ≡ before [] (drop i right)
+    empty [] zero = refl
+    empty [] (suc i) = let past : ltb (suc i) 0 ≡ false = grind only in past
+    empty (_ ∷ right) zero = let less : ltb 0 (suc (length right)) ≡ true = grind only in less
+    empty (_ ∷ right) (suc i) = let down : ltb (suc i) (suc (length right)) ≡ ltb i (length right) = grind only in down ∙ empty right i
+same-order (byte ∷ left) right i = elim (here right i) [
+    | inl (none, end) ↦ ap (λ it. elim it as (λ _. Bool) [ None ↦ false | Some other ↦ cond (eqb byte other) (precedes_at left right (i + 1)) (ltb byte other) ]) none
+        ∙ ap (before (byte ∷ left)) (sym end)
+    | inr (other, some, more) ↦
+        ap (λ it. elim it as (λ _. Bool) [ None ↦ false | Some other ↦ cond (eqb byte other) (precedes_at left right (i + 1)) (ltb byte other) ]) some
+          ∙ ap (λ it. cond (eqb byte other) it (ltb byte other)) (same-order left right (i + 1) ∙ ap (λ n. before left (drop n right)) (next i)) ∙ ap (before (byte ∷ left)) (sym more)
+    ]
+  where
+    next : (i : ℕ) → i + 1 ≡ suc i
+    next i = omega
+    here : (right : Text) (i : ℕ)
+      → ((get_elem? right i ≡ None) × (drop i right ≡ [])) ⊎ ((other : ℕ) × (get_elem? right i ≡ Some other) × (drop i right ≡ other ∷ drop (suc i) right))
+    here [] zero = inl (refl, refl)
+    here [] (suc i) = inl (refl, refl)
+    here (x ∷ right) zero = inr (x, refl, refl)
+    here (x ∷ right) (suc i) = here right i
+
+split : (a b : ℕ) (left right : Text) → before (a ∷ left) (b ∷ right) ≡ true → ((a ≡ b) × (before left right ≡ true)) ⊎ (a < b)
+split a b left right is = decide (eqb a b) refl
+  where
+    decide : (it : Bool) → eqb a b ≡ it → ((a ≡ b) × (before left right ≡ true)) ⊎ (a < b)
+    decide true same = inl (grind only same, ap (λ it. cond it (before left right) (ltb a b)) (sym same) ∙ is)
+    decide false other = inr (grind only (ap (λ it. cond it (before left right) (ltb a b)) (sym other) ∙ is))
+
+same-head : (a b : ℕ) (left right : Text) → a ≡ b → before left right ≡ true → before (a ∷ left) (b ∷ right) ≡ true
+same-head a b left right same rest =
+    let equal : eqb a b ≡ true = grind only same in
+    ap (λ it. cond it (before left right) (ltb a b)) equal ∙ rest
+
+lower-head : (a b : ℕ) (left right : Text) → a < b → before (a ∷ left) (b ∷ right) ≡ true
+lower-head a b left right less =
+    let other : eqb a b ≡ false = grind only less in
+    let lower : ltb a b ≡ true = grind only less in
+    ap (λ it. cond it (before left right) (ltb a b)) other ∙ lower
+
+onward : (x y z : Text) → before x y ≡ true → before y z ≡ true → before x z ≡ true
+onward [] [] z one two = absurd (grind only one)
+onward [] (_ ∷ _) [] one two = absurd (grind only two)
+onward [] (_ ∷ _) (_ ∷ _) one two = refl
+onward (_ ∷ _) [] z one two = absurd (grind only one)
+onward (_ ∷ _) (_ ∷ _) [] one two = absurd (grind only two)
+onward (a ∷ x) (b ∷ y) (c ∷ z) one two = elim (split a b x y one) [
+    | inl (same, rest) ↦ elim (split b c y z two) [
+        | inl (same-2, rest-2) ↦ same-head a c x z (same ∙ same-2) (onward x y z rest rest-2)
+        | inr less ↦ lower-head a c x z (omega only (same, less))
+        ]
+    | inr less ↦ elim (split b c y z two) [
+        | inl (same, _) ↦ lower-head a c x z (omega only (same, less))
+        | inr less-2 ↦ lower-head a c x z (omega only (less, less-2))
+        ]
+    ]
+
+never : (x : Text) → before x x ≡ true → ⊥
+never [] is = absurd (grind only is)
+never (a ∷ x) is = elim (split a a x x is) [ | inl (_, rest) ↦ never x rest | inr less ↦ absurd (omega only less) ]
+
+parts : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+parts true b is = (refl, is)
+parts false b is = absurd (grind only is)
+
+some-is : {A : Type 0} {x y : A} → Some x ≡ Some y → x ≡ y
+some-is {A} {x} {y} e = ap (λ it. elim it as (λ _. A) [ | Some a ↦ a | None ↦ x ]) e
+
+-- Everything later comes after.
+later : (prior : Text) (keys : List (RefValue Text)) → ordered_keys prior keys ≡ true → (j : ℕ) (key : RefValue Text) → get_elem? keys j ≡ Some key
+    → before prior key.now ≡ true
+later prior [] is j key at = absurd (grind only at)
+later prior (first ∷ keys) is zero key at =
+    let (one, _) = parts (precedes_at prior first.now 0) (ordered_keys first.now keys) is in
+    sym (same-order prior key.now 0) ∙ subst (λ it. precedes_at prior it.now 0 ≡ true) (some-is at) one
+later prior (first ∷ keys) is (suc j) key at =
+    let (one, rest) = parts (precedes_at prior first.now 0) (ordered_keys first.now keys) is in
+    onward prior first.now key.now (sym (same-order prior first.now 0) ∙ one) (later first.now keys rest j key at)
+
+pub once : (prior : Text) (keys : List (RefValue Text)) → ordered_keys prior keys ≡ true → (i j : ℕ) (a b : RefValue Text)
+    → get_elem? keys i ≡ Some a → get_elem? keys j ≡ Some b → a.now ≡ b.now → i ≡ j
+once prior [] is i j a b at-a at-b same = absurd (grind only at-a)
+once prior (first ∷ keys) is zero zero a b at-a at-b same = refl
+once prior (first ∷ keys) is zero (suc j) a b at-a at-b same =
+    let (_, rest) = parts (precedes_at prior first.now 0) (ordered_keys first.now keys) is in
+    absurd (never b.now (subst (λ it. before it b.now ≡ true) (ap (λ it. it.now) (some-is at-a) ∙ same) (later first.now keys rest j b at-b)))
+once prior (first ∷ keys) is (suc i) zero a b at-a at-b same =
+    let (_, rest) = parts (precedes_at prior first.now 0) (ordered_keys first.now keys) is in
+    absurd (never a.now (subst (λ it. before it a.now ≡ true) (ap (λ it. it.now) (some-is at-b) ∙ sym same) (later first.now keys rest i a at-a)))
+once prior (first ∷ keys) is (suc i) (suc j) a b at-a at-b same =
+    let (_, rest) = parts (precedes_at prior first.now 0) (ordered_keys first.now keys) is in
+    ap suc (once first.now keys rest i j a b at-a at-b same)
+
+key-at : (entries : List (RefValue Text × ℕ)) (i : ℕ) (entry : RefValue Text × ℕ) → get_elem? entries i ≡ Some entry → get_elem? (catalog_keys entries) i ≡ Some entry.0
+key-at [] i entry at = absurd (grind only at)
+key-at (first ∷ entries) zero entry at = ap (λ it. Some it.0) (some-is at)
+key-at (first ∷ entries) (suc i) entry at = key-at entries i entry at
+
+pub finds : (prior : Text) (entries : List (RefValue Text × ℕ)) → ordered_keys prior (catalog_keys entries) ≡ true → (i : ℕ) (entry : RefValue Text × ℕ)
+    → get_elem? entries i ≡ Some entry → find entry.0.now entries ≡ Some entry.1
+finds prior [] is i entry at = absurd (grind only at)
+finds prior (first ∷ entries) is zero entry at =
+    subst (λ it. find it.0.now (first ∷ entries) ≡ Some it.1) (some-is at)
+      (ap (λ it. cond it (Some first.1) (find first.0.now entries)) ((text_eq-eq first.0.now first.0.now).1 refl))
+finds prior (first ∷ entries) is (suc i) entry at =
+    let (_, rest) = parts (precedes_at prior first.0.now 0) (ordered_keys first.0.now (catalog_keys entries)) is in
+    let after = later first.0.now (catalog_keys entries) rest i entry.0 (key-at entries i entry at) in
+    ap (λ it. cond it (Some first.1) (find entry.0.now entries)) (different (text_eq first.0.now entry.0.now) refl after) ∙ finds first.0.now entries rest i entry at
+  where
+    different : (it : Bool) → text_eq first.0.now entry.0.now ≡ it → before first.0.now entry.0.now ≡ true → it ≡ false
+    different false _ _ = refl
+    different true same after =
+      absurd (never entry.0.now (subst (λ it. before it entry.0.now ≡ true) ((text_eq-eq first.0.now entry.0.now).0 same) after))
+
+pub below : (count : ℕ) (entries : List (RefValue Text × ℕ)) → all_below count entries ≡ true → (i : ℕ) (entry : RefValue Text × ℕ) → get_elem? entries i ≡ Some entry
+    → entry.1 < count
+below count [] is i entry at = absurd (grind only at)
+below count (first ∷ entries) is zero entry at =
+    let (one, _) = parts (ltb first.1 count) (all_below count entries) is in
+    subst (λ it. it.1 < count) (some-is at) (grind only one)
+below count (first ∷ entries) is (suc i) entry at =
+    let (_, rest) = parts (ltb first.1 count) (all_below count entries) is in
+    below count entries rest i entry at
+
+pub built : (names : List (RefValue Text × ℕ)) (files : List (RefValue Text)) → length names ≡ 597 → ordered_keys [] (catalog_keys names) ≡ true
+    → all_below 344 names ≡ true → length files ≡ 344 → Built_in names files
+built names files count ordered inside blobs =
+    (count, blobs, ordered, once [] (catalog_keys names) ordered, λ i entry at. (finds [] names ordered i entry at, below 344 names inside i entry at))
