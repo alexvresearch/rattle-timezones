@@ -40,6 +40,7 @@ bad indices, integer overflow, endless loops and panics.
 | [Ticks](specs/Ticks.antt) | Signed tick counts split into floor seconds and normalized nanoseconds. Zone conversions keep the fraction on every match and preserve the order of the whole-second results. |
 | [Calendar](specs/Calendar.antt) | `DateTime::at` gives a valid date and time for every `i64`, whose seconds are that number again |
 | [Rules](specs/Rules.antt) | Which of the latest scheduled start and end determines the kind of time, including ties |
+| [Changes](specs/Changes.antt) | `next_change` and `previous_change` find the nearest change, or there is none that an `i64` can hold. A page has every change from its start to where the next page starts, once and in order. This holds for every zone whose rule passes `Rule::is_usual`, which all parsed rules and all files do |
 | [Files](specs/Files.antt) | The bytes of a TZif file to a zone, with each error |
 | [Fractions](specs/Fractions.antt) | Every successful fractional write parses back to the same value and, where supplied, the same offset |
 | [Patterns](specs/Patterns.antt) | Date and local timestamp patterns report byte positions for compilation and parsing errors. Every successful write parses back to the same date and time. |

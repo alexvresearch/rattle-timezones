@@ -1,0 +1,246 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Parsed {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleIntegers.Proofs.Integer use integers
+from Rattle.timezones.specs use block, byte_at, changes_in, clock, contents, count_from, day, expect, footer, has_kinds, has_usual_rule, header, hour_ahead, in_int, is_clock, is_digit, is_ordered, is_usual, is_usual_daylight, is_usual_day, is_usual_switch, julian, kinds_in, more, name, newer, next, number, offset_zone, parse_rule, part, read_zone, signed, size, summer, switch, then_ok, week, wrong, zone, zone_error, zone_of, zone_with
+from Rattle.timezones.types use file-FileError, file-Header, rule-Day, rule-Daylight, rule-Kind, rule-Rule, rule-RuleError, rule-Switch, zone-Change, zone-Zone, zone-ZoneError
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIntegers.Integer use leb_ℤ, neg_ℤ, pos, ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌≤ℤ◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+then-inv : {A B E : Type 0} (first : Result A E) (after : A → Result B E) (out : B) → then_ok first after ≡ Ok out → (item : A) × ((first ≡ Ok item) × (after item ≡ Ok out))
+then-inv (Err error) after out is = absurd (let never : ⊥ = grind only is in never)
+then-inv (Ok item) after out is = (item, (refl, is))
+
+number-small : (bytes : List ℕ) (at most : ℕ) (out : ℕ × ℕ) → number bytes at most ≡ Ok out → out.0 ≤ most
+number-small bytes at most out is = decide (is_digit (byte_at bytes at)) refl (ltb most found.0) refl
+  where
+    found : ℕ × ℕ
+    found = more bytes (more bytes (byte_at bytes at - 48, next bytes at))
+    decide : (digit : Bool) → is_digit (byte_at bytes at) ≡ digit → (big : Bool) → ltb most found.0 ≡ big → out.0 ≤ most
+    decide false a _ _ = absurd (let never : ⊥ = grind only (is, a) in never)
+    decide true a true b = absurd (let never : ⊥ = grind only (is, a, b) in never)
+    decide true a false b = let same : found ≡ out = grind only (is, a, b) in let small : found.0 ≤ most = grind only b in subst (λ it. it.0 ≤ most) same small
+
+part-small : (bytes : List ℕ) (at : ℕ) (out : ℕ × ℕ) → part bytes at ≡ Ok out → out.0 ≤ 59
+part-small bytes at out is = decide (eqb (byte_at bytes at) 58) refl
+  where
+    decide : (there : Bool) → eqb (byte_at bytes at) 58 ≡ there → out.0 ≤ 59
+    decide true a = number-small bytes (next bytes at) 59 out (grind only (is, a))
+    decide false a = let same : out ≡ (0, at) = grind only (is, a) in grind only same
+
+abbrev Between : ℕ → ℤ → Type 0
+Between most value = (neg_ℤ (pos most) ≤ℤ value) × (value ≤ℤ pos most)
+
+signed-between : (sign total most : ℕ) → total ≤ most → Between most (signed sign total)
+signed-between sign total most small = decide (eqb sign 45)
+  where
+    decide : (minus : Bool) → Between most (cond minus (neg_ℤ (pos total)) (pos total))
+    decide true = (omega (integers, small), omega (integers, small))
+    decide false = (omega (integers, small), omega (integers, small))
+
+clock-between : (bytes : List ℕ) (at most : ℕ) (out : ℤ × ℕ) → clock bytes at most ≡ Ok out → Between (most * 3600 + 3599) out.0
+clock-between bytes at most out is =
+  let sign = byte_at bytes at in
+  let start = cond (eqb sign 43 || eqb sign 45) (next bytes at) at in
+  let (hours, (a, more_a)) = then-inv (number bytes start most) _ out is in
+  let (minutes, (b, more_b)) = then-inv (part bytes hours.1) _ out more_a in
+  let (seconds, (c, more_c)) = then-inv (part bytes minutes.1) _ out more_b in
+  let one = number-small bytes start most hours a in let two = part-small bytes hours.1 minutes b in let three = part-small bytes minutes.1 seconds c in
+  let same : (signed sign (hours.0 * 3600 + minutes.0 * 60 + seconds.0), seconds.1) ≡ out = grind only more_c in
+  subst (λ it. Between (most * 3600 + 3599) it.0) same (signed-between sign (hours.0 * 3600 + minutes.0 * 60 + seconds.0) (most * 3600 + 3599) (omega (one, two, three)))
+
+own-between : (bytes text : List ℕ) (at : ℕ) (daylight : Bool) (out : rule-Kind × ℕ) → offset_zone bytes text at daylight ≡ Ok out → Between 89999 (out.0).offset
+own-between bytes text at daylight out is =
+  let (west, (a, rest)) = then-inv (clock bytes at 24) _ out is in
+  let (low, high) = clock-between bytes at 24 west a in
+  let same : neg_ℤ west.0 ≡ (out.0).offset = grind only rest in
+  (omega (integers, same, high), omega (integers, same, low))
+
+-- ---- Days and switches
+
+week-usual : (bytes : List ℕ) (at : ℕ) (out : rule-Day × ℕ) → week bytes at ≡ Ok out → is_usual_day out.0 ≡ true
+week-usual bytes at out is =
+  let (month, (a, one)) = then-inv (number bytes at 12) _ out is in
+  let (start, (_, two)) = then-inv (expect 46 bytes month.1) _ out one in
+  let (found, (b, three)) = then-inv (number bytes start 5) _ out two in
+  decide month start found (number-small bytes at 12 month a) (number-small bytes start 5 found b) three (eqb month.0 0) refl (eqb found.0 0) refl
+  where
+    decide : (month : ℕ × ℕ) (start : ℕ) (found : ℕ × ℕ) → month.0 ≤ 12 → found.0 ≤ 5
+      → cond (eqb month.0 0) (wrong at) (cond (eqb found.0 0) (wrong start)
+          (then_ok (expect 46 bytes found.1) (λ last. then_ok (number bytes last 6) (λ weekday. Ok (rule-Day.Week month.0 found.0 weekday.0, weekday.1))))) ≡ Ok out
+      → (none : Bool) → eqb month.0 0 ≡ none → (zero : Bool) → eqb found.0 0 ≡ zero → is_usual_day out.0 ≡ true
+    decide month start found small few rest true a _ _ = absurd (let never : ⊥ = grind only (rest, a) in never)
+    decide month start found small few rest false a true b = absurd (let never : ⊥ = grind only (rest, a, b) in never)
+    decide month start found small few rest false a false b =
+      let (last, (_, one)) = then-inv (expect 46 bytes found.1) (λ last. then_ok (number bytes last 6) (λ weekday. Ok (rule-Day.Week month.0 found.0 weekday.0, weekday.1))) out (grind only (rest, a, b)) in
+      let (weekday, (c, two)) = then-inv (number bytes last 6) _ out one in
+      let tiny = number-small bytes last 6 weekday c in
+      let same : (rule-Day.Week month.0 found.0 weekday.0, weekday.1) ≡ out = grind only two in
+      subst (λ it. is_usual_day it.0 ≡ true) same (grind only (small, few, tiny, a, b))
+
+julian-usual : (bytes : List ℕ) (at : ℕ) (out : rule-Day × ℕ) → julian bytes at ≡ Ok out → is_usual_day out.0 ≡ true
+julian-usual bytes at out is =
+  let (found, (a, rest)) = then-inv (number bytes at 365) _ out is in
+  decide found (number-small bytes at 365 found a) rest (eqb found.0 0) refl
+  where
+    decide : (found : ℕ × ℕ) → found.0 ≤ 365 → cond (eqb found.0 0) (wrong at) (Ok (rule-Day.Julian found.0, found.1)) ≡ Ok out → (none : Bool) → eqb found.0 0 ≡ none → is_usual_day out.0 ≡ true
+    decide found small rest true a = absurd (let never : ⊥ = grind only (rest, a) in never)
+    decide found small rest false a =
+      let same : (rule-Day.Julian found.0, found.1) ≡ out = grind only (rest, a) in subst (λ it. is_usual_day it.0 ≡ true) same (grind only (small, a))
+
+ordinal-usual : (bytes : List ℕ) (at : ℕ) (out : rule-Day × ℕ) → then_ok (number bytes at 365) (λ found. Ok (rule-Day.Ordinal found.0, found.1)) ≡ Ok out → is_usual_day out.0 ≡ true
+ordinal-usual bytes at out is =
+  let (found, (a, rest)) = then-inv (number bytes at 365) _ out is in
+  let small = number-small bytes at 365 found a in
+  let same : (rule-Day.Ordinal found.0, found.1) ≡ out = grind only rest in subst (λ it. is_usual_day it.0 ≡ true) same (grind only small)
+
+day-usual : (bytes : List ℕ) (at : ℕ) (out : rule-Day × ℕ) → day bytes at ≡ Ok out → is_usual_day out.0 ≡ true
+day-usual bytes at out is = decide (eqb (byte_at bytes at) 77) refl (eqb (byte_at bytes at) 74) refl
+  where
+    decide : (m : Bool) → eqb (byte_at bytes at) 77 ≡ m → (j : Bool) → eqb (byte_at bytes at) 74 ≡ j → is_usual_day out.0 ≡ true
+    decide true a _ _ = week-usual bytes (next bytes at) out (grind only (is, a))
+    decide false a true b = julian-usual bytes (next bytes at) out (grind only (is, a, b))
+    decide false a false b = ordinal-usual bytes at out (grind only (is, a, b))
+
+switch-usual : (bytes : List ℕ) (at : ℕ) (out : rule-Switch × ℕ) → switch bytes at ≡ Ok out → is_usual_switch out.0 ≡ true
+switch-usual bytes at out is =
+  let (found, (a, rest)) = then-inv (day bytes at) _ out is in
+  decide found (day-usual bytes at found a) rest (eqb (byte_at bytes found.1) 47) refl
+  where
+    decide : (found : rule-Day × ℕ) → is_usual_day found.0 ≡ true
+      → cond (eqb (byte_at bytes found.1) 47)
+          (then_ok (clock bytes (next bytes found.1) 167) (λ time. Ok (record { day = found.0; time = time.0 }, time.1)))
+          (Ok (record { day = found.0; time = pos 7200 }, found.1)) ≡ Ok out
+      → (slash : Bool) → eqb (byte_at bytes found.1) 47 ≡ slash → is_usual_switch out.0 ≡ true
+    decide found fine rest true a =
+      let (time, (b, more_b)) = then-inv (clock bytes (next bytes found.1) 167) (λ time. Ok (let it : rule-Switch = record { day = found.0; time = time.0 } in (it, time.1))) out (grind only (rest, a)) in
+      let (low, high) = clock-between bytes (next bytes found.1) 167 time b in
+      let it : rule-Switch = record { day = found.0; time = time.0 } in
+      let same : (it, time.1) ≡ out = grind only more_b in
+      let below : neg_ℤ (pos 604800) ≤ℤ time.0 = omega (integers, low) in let above : time.0 ≤ℤ pos 604800 = omega (integers, high) in
+      subst (λ x. is_usual_switch x.0 ≡ true) same (grind only (fine, below, above))
+    decide found fine rest false a =
+      let it : rule-Switch = record { day = found.0; time = pos 7200 } in
+      let same : (it, found.1) ≡ out = grind only (rest, a) in subst (λ x. is_usual_switch x.0 ≡ true) same (grind only fine)
+
+-- ---- The two kinds of time
+
+standard-between : (bytes : List ℕ) (at : ℕ) (out : rule-Kind × ℕ) → zone bytes at false None ≡ Ok out → Between 89999 (out.0).offset
+standard-between bytes at out is =
+  let (found, (_, rest)) = then-inv (name bytes at) _ out is in own-between bytes found.0 found.1 false out rest
+
+near-standard : (bytes : List ℕ) (at : ℕ) (standard : ℤ) (out : rule-Kind × ℕ) → Between 89999 standard → zone bytes at true (Some standard) ≡ Ok out
+  → ((out.0).offset -ℤ standard ≤ℤ pos 30000000) × (standard -ℤ (out.0).offset ≤ℤ pos 30000000)
+near-standard bytes at standard out (low, high) is =
+  let (found, (_, rest)) = then-inv (name bytes at) _ out is in decide found rest (eqb (byte_at bytes found.1) 44) refl (in_int (standard +ℤ pos 3600)) refl
+  where
+    decide : (found : List ℕ × ℕ) → cond (eqb (byte_at bytes found.1) 44) (hour_ahead found.0 found.1 true standard) (offset_zone bytes found.0 found.1 true) ≡ Ok out
+      → (comma : Bool) → eqb (byte_at bytes found.1) 44 ≡ comma → (fits : Bool) → in_int (standard +ℤ pos 3600) ≡ fits
+      → ((out.0).offset -ℤ standard ≤ℤ pos 30000000) × (standard -ℤ (out.0).offset ≤ℤ pos 30000000)
+    decide found rest true a true b = let same : standard +ℤ pos 3600 ≡ (out.0).offset = grind only (rest, a, b) in (omega (integers, same), omega (integers, same))
+    decide found rest true a false b = absurd (let never : ⊥ = grind only (rest, a, b) in never)
+    decide found rest false a _ _ =
+      let (under, over) = own-between bytes found.0 found.1 true out (grind only (rest, a)) in (omega (integers, low, over), omega (integers, high, under))
+
+summer-usual : (bytes : List ℕ) (standard : rule-Kind) (at : ℕ) (rule : rule-Rule) → Between 89999 standard.offset → summer bytes standard at ≡ Ok rule → is_usual rule ≡ true
+summer-usual bytes standard at rule near is =
+  let (kind, (a, one)) = then-inv (zone bytes at true (Some standard.offset)) _ rule is in
+  let (first, (_, two)) = then-inv (expect 44 bytes kind.1) _ rule one in
+  let (start, (b, three)) = then-inv (switch bytes first) _ rule two in
+  let (second, (_, four)) = then-inv (expect 44 bytes start.1) _ rule three in
+  let (end, (c, five)) = then-inv (switch bytes second) _ rule four in
+  decide kind start end (near-standard bytes at standard.offset kind near a) (switch-usual bytes first start b) (switch-usual bytes second end c) five (ltb end.1 (length bytes)) refl
+  where
+    decide : (kind : rule-Kind × ℕ) (start end : rule-Switch × ℕ)
+      → ((kind.0).offset -ℤ standard.offset ≤ℤ pos 30000000) × (standard.offset -ℤ (kind.0).offset ≤ℤ pos 30000000) → is_usual_switch start.0 ≡ true → is_usual_switch end.0 ≡ true
+      → cond (ltb end.1 (length bytes)) (wrong end.1) (Ok (record { standard = standard; daylight = Some (record { kind = kind.0; start = start.0; end = end.0 }) })) ≡ Ok rule
+      → (short : Bool) → ltb end.1 (length bytes) ≡ short → is_usual rule ≡ true
+    decide kind start end (above, below) one two rest true a = absurd (let never : ⊥ = grind only (rest, a) in never)
+    decide kind start end (above, below) one two rest false a =
+      let summer : rule-Daylight = record { kind = kind.0; start = start.0; end = end.0 } in
+      let made : rule-Rule = record { standard = standard; daylight = Some summer } in
+      let same : made ≡ rule = grind only (rest, a) in
+      let fine : is_usual_daylight standard.offset summer ≡ true = grind only (one, two, above, below) in
+      subst (λ it. is_usual it ≡ true) same fine
+
+pub parsed-usual : (bytes : List ℕ) (rule : rule-Rule) → parse_rule bytes ≡ Ok rule → is_usual rule ≡ true
+parsed-usual bytes rule is =
+  let (standard, (a, rest)) = then-inv (zone bytes 0 false None) _ rule is in decide standard (standard-between bytes 0 standard a) rest (leb (length bytes) standard.1) refl
+  where
+    decide : (standard : rule-Kind × ℕ) → Between 89999 (standard.0).offset
+      → cond (leb (length bytes) standard.1) (Ok (record { standard = standard.0; daylight = None })) (summer bytes standard.0 standard.1) ≡ Ok rule
+      → (ended : Bool) → leb (length bytes) standard.1 ≡ ended → is_usual rule ≡ true
+    decide standard near rest true a =
+      let made : rule-Rule = record { standard = standard.0; daylight = None } in
+      let same : made ≡ rule = grind only (rest, a) in subst (λ it. is_usual it ≡ true) same refl
+    decide standard near rest false a = summer-usual bytes standard.0 standard.1 rule near (grind only (rest, a))
+
+-- ---- Zones from files
+
+zone-usual : (kinds : List rule-Kind) (changes : List zone-Change) (rule : Option rule-Rule) (zone : zone-Zone)
+  → ((it : rule-Rule) → rule ≡ Some it → is_usual it ≡ true) → zone_of kinds changes rule ≡ Ok zone → has_usual_rule zone ≡ true
+zone-usual [] changes rule zone usual is = absurd (let never : ⊥ = grind only is in never)
+zone-usual (first ∷ rest) changes rule zone usual is = decide (has_kinds (length (first ∷ rest)) changes) refl (is_ordered changes) refl
+  where
+    made : zone-Zone
+    made = zone_with first (first ∷ rest) changes rule
+    fine : (it : Option rule-Rule) → rule ≡ it → has_usual_rule (zone_with first (first ∷ rest) changes it) ≡ true
+    fine None _ = refl
+    fine (Some it) same = usual it same
+    decide : (known : Bool) → has_kinds (length (first ∷ rest)) changes ≡ known → (ordered : Bool) → is_ordered changes ≡ ordered → has_usual_rule zone ≡ true
+    decide true a true b = let same : made ≡ zone = grind only (is, a, b) in subst (λ x. has_usual_rule x ≡ true) same (fine rule refl)
+    decide true a false b = absurd (let never : ⊥ = grind only (is, a, b) in never)
+    decide false a _ _ = absurd (let never : ⊥ = grind only (is, a) in never)
+
+block-usual : (bytes : List ℕ) (it : file-Header) (width : ℕ) (rule : Option rule-Rule) (zone : zone-Zone)
+  → ((it : rule-Rule) → rule ≡ Some it → is_usual it ≡ true) → block bytes it width rule ≡ Ok zone → has_usual_rule zone ≡ true
+block-usual bytes it width rule zone usual is =
+  let (kinds, (_, rest)) = then-inv (kinds_in records names (count_from 0 it.kinds)) _ zone inner in
+  by_zone (zone_of kinds changes rule) (λ found here. zone-usual kinds changes rule found usual here) rest
+  where
+    records : List ℕ
+    records = drop (it.changes * (width + 1)) bytes
+    names : List ℕ
+    names = take it.names (drop (it.kinds * 6) records)
+    changes : List zone-Change
+    changes = changes_in bytes width it.changes (count_from 0 it.changes)
+    inner : contents bytes it width rule ≡ Ok zone
+    inner = grind only is
+    by_zone : (made : Result zone-Zone zone-ZoneError) → ((found : zone-Zone) → made ≡ Ok found → has_usual_rule found ≡ true) → zone_error made ≡ Ok zone → has_usual_rule zone ≡ true
+    by_zone (Err error) _ here = absurd (let never : ⊥ = grind only here in never)
+    by_zone (Ok found) fine here = let same : found ≡ zone = grind only here in subst (λ x. has_usual_rule x ≡ true) same (fine found refl)
+
+footer-usual : (bytes : List ℕ) (rule : Option rule-Rule) → footer bytes ≡ Ok rule → (it : rule-Rule) → rule ≡ Some it → is_usual it ≡ true
+footer-usual bytes rule is it some = decide (parse_rule text) refl
+  where
+    text : List ℕ
+    text = take (length bytes - 2) (drop 1 bytes)
+    decide : (found : Result rule-Rule rule-RuleError) → parse_rule text ≡ found → is_usual it ≡ true
+    decide (Ok found) here = let same : found ≡ it = grind only (is, some, here) in subst (λ x. is_usual x ≡ true) same (parsed-usual text found here)
+    decide (Err error) here = absurd (let never : ⊥ = grind only (is, some, here) in never)
+
+pub read-usual : (bytes : List ℕ) (zone : zone-Zone) → read_zone bytes ≡ Ok zone → has_usual_rule zone ≡ true
+read-usual bytes zone is =
+  let (old, (_, rest)) = then-inv (header bytes) _ zone is in decide old rest (eqb old.version 0) refl
+  where
+    decide : (old : file-Header) → cond (eqb old.version 0) (block (drop 44 bytes) old 4 None) (newer (drop (size old 4) (drop 44 bytes))) ≡ Ok zone
+      → (first : Bool) → eqb old.version 0 ≡ first → has_usual_rule zone ≡ true
+    decide old rest true a = block-usual (drop 44 bytes) old 4 None zone (λ it never. absurd (let no : ⊥ = grind only never in no)) (grind only (rest, a))
+    decide old rest false a = by_newer (drop (size old 4) (drop 44 bytes)) (grind only (rest, a))
+      where
+        by_newer : (part : List ℕ) → newer part ≡ Ok zone → has_usual_rule zone ≡ true
+        by_newer part here =
+          let (new, (_, more_a)) = then-inv (header part) _ zone here in by_size part new more_a (ltb (length (drop 44 part)) (size new 8)) refl
+          where
+            by_size : (part : List ℕ) (new : file-Header) → cond (ltb (length (drop 44 part)) (size new 8)) (Err file-FileError.Truncated)
+                (then_ok (footer (drop (size new 8) (drop 44 part))) (λ rule. block (drop 44 part) new 8 rule)) ≡ Ok zone
+              → (short : Bool) → ltb (length (drop 44 part)) (size new 8) ≡ short → has_usual_rule zone ≡ true
+            by_size part new all true b = absurd (let never : ⊥ = grind only (all, b) in never)
+            by_size part new all false b =
+              let (rule, (c, last)) = then-inv (footer (drop (size new 8) (drop 44 part))) (λ rule. block (drop 44 part) new 8 rule) zone (grind only (all, b)) in
+              block-usual (drop 44 part) new 8 rule zone (footer-usual (drop (size new 8) (drop 44 part)) rule c) last

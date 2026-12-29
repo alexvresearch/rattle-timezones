@@ -2,6 +2,11 @@
 
 ## Unreleased on `main`
 
+- `next_change`, `previous_change` and `change_page` are proved to miss no
+  change, for every zone read from a file or found by name and every rule
+  that `Rule::parse` gives. `Rule::is_usual` and `Zone::has_usual_rule`
+  check a rule made by hand for the same promise.
+
 - `DateTimePattern` reads and writes local timestamps with a date pattern
   and a 24-hour clock, reporting byte positions for invalid fields.
 

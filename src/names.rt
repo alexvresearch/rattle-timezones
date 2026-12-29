@@ -8,6 +8,7 @@ use crate::zone::Zone;
 
 ghost { from RattleGenerated.Prelude use Err, None, Ok, Some, ⊤ };
 ghost { from native.List use length };
+ghost { from std.Bool use true };
 ghost { from std.Path use ◌≡◌ };
 
 /// The number that goes with a name.
@@ -22,12 +23,14 @@ fn find(names: &[(&str, usize)], name: &str) -> Option<usize>
 
 fn read_at(files: &[&[u8]], number: usize) -> Option<Zone>
     ensures { result ≡ specs.read_at files.now number }
+    ensures usual { elim result [ None ↦ ⊤ | Some zone ↦ specs.has_usual_rule zone ≡ true ] }
 {
     match pick(files, number) { Some(file) => Zone::read(file).ok(), None => None }
 }
 
 fn lookup(names: &[(&str, usize)], files: &[&[u8]], name: &str) -> Option<Zone>
     ensures { result ≡ specs.lookup name.now names.now files.now }
+    ensures usual { elim result [ None ↦ ⊤ | Some zone ↦ specs.has_usual_rule zone ≡ true ] }
 {
     match find(names, name) { Some(number) => read_at(files, number), None => None }
 }
@@ -94,6 +97,7 @@ impl ZoneCatalog {
     /// Decode the file for this exact, case-sensitive spelling.
     pub fn lookup(&self, name: &str) -> Option<Zone>
         ensures { result ≡ specs.lookup name.now self.now.entries.now self.now.blobs.now }
+        ensures usual { elim result [ None ↦ ⊤ | Some zone ↦ specs.has_usual_rule zone ≡ true ] }
     {
         lookup(self.entries, self.blobs, name)
     }
@@ -104,6 +108,7 @@ impl Zone {
     /// names such as `Asia/Calcutta` work too. Capitals matter.
     pub fn named(name: &str) -> Option<Zone>
         ensures { specs.FromTable name.now result }
+        ensures usual { elim result [ None ↦ ⊤ | Some zone ↦ specs.has_usual_rule zone ≡ true ] }
     {
         ZoneCatalog::bundled().lookup(name)
     }

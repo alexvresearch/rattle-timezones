@@ -7,6 +7,7 @@ use crate::zone::{Change, Zone, ZoneError};
 ghost { from Prim.Native.Nat use ◌≤◌, ◌<◌, ◌*◌ };
 ghost { from native.List use length };
 ghost { from RattleGenerated.Prelude use Ok, Err, ⊤ };
+ghost { from std.Bool use true };
 ghost { from std.Path use ◌≡◌ };
 
 /// Why the bytes aren't a time zone file that this library reads.
@@ -226,6 +227,7 @@ impl Zone {
     /// Check file and block limits before allocating any zone data.
     pub fn read_bounded(bytes: &[u8], limits: FileLimits) -> Result<Zone, ReadError>
         ensures { result ≡ specs.read_bounded bytes.now limits }
+        ensures usual { elim result [ Err _ ↦ ⊤ | Ok zone ↦ specs.has_usual_rule zone ≡ true ] }
     {
         if let Some(error) = file_excess(bytes, limits) { return Err(error); }
         match Zone::read(bytes) {
@@ -237,6 +239,7 @@ impl Zone {
     /// Read the bytes of a TZif file, such as those in `/usr/share/zoneinfo`.
     pub fn read(bytes: &[u8]) -> Result<Zone, FileError>
         ensures { result ≡ specs.read_zone bytes.now }
+        ensures usual { elim result [ Err _ ↦ ⊤ | Ok zone ↦ specs.has_usual_rule zone ≡ true ] }
     {
         let old = header(bytes)?;
         let body = after(bytes, 44);

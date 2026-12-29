@@ -229,9 +229,18 @@ impl Zone {
         ensures { result ≡ specs.in_i64 (utc +ℤ specs.offset_at self.now utc) }
     { utc.checked_add(self.offset_at(utc) as i64) }
 
+    /// Whether the rule for later years, if there is one, passes
+    /// `Rule::is_usual`. Every zone read from a file or found by name does.
+    pub fn has_usual_rule(&self) -> bool
+        ensures { result ≡ specs.has_usual_rule self.now }
+    {
+        match &self.rule { Some(rule) => rule.is_usual(), None => true }
+    }
+
     /// The last stored change or scheduled switch strictly before a UTC second.
     pub fn previous_change(&self, utc: i64) -> Option<i64>
         ensures { result ≡ specs.previous_change self.now utc }
+        ensures complete { specs.has_usual_rule self.now ≡ true → specs.IsLast (specs.ChangesAt self.now) utc result }
     {
         let Some(before) = utc.checked_sub(1) else { return None; };
         let count = started(&self.changes, before);
@@ -250,6 +259,7 @@ impl Zone {
     /// The first change after a UTC second. Only the abbreviation may differ.
     pub fn next_change(&self, utc: i64) -> Option<i64>
         ensures { result ≡ specs.next_change self.now utc }
+        ensures complete { specs.has_usual_rule self.now ≡ true → specs.IsNext (specs.ChangesAt self.now) utc result }
     {
         let count = started(&self.changes, utc);
         if let Some(change) = pick(&self.changes, count) { return Some(change.at); }
@@ -276,6 +286,7 @@ impl Zone {
     /// start of the next page if another change remains.
     pub fn change_page(&self, start: i64, end: i64, limit: usize) -> Result<(Vec<i64>, Option<i64>), PageError>
         ensures { result ≡ specs.change_page self.now start end limit }
+        ensures complete { specs.has_usual_rule self.now ≡ true → specs.PageOf self.now start end result }
     {
         if limit == 0 { return Err(PageError::ZeroLimit); }
         if end < start { return Err(PageError::Reversed); }

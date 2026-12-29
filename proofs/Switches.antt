@@ -1,0 +1,302 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Switches {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌≤◌, ◌<◌
+from RattleIntegers.Proofs.Integer use integers
+from Rattle.timezones.specs use None_yet, Also, Last, Next, Usual, InYear, Near-last, Window-last, best-last, Near-next, Window-next, best-next, day_in, is_clock, is_leap, is_usual_day, is_usual_switch, latest_before, in_word, moment, month_start, place, sooner, year_start
+from Rattle.timezones.types use rule-Day, rule-Daylight, rule-Switch
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIntegers.Integer use leb_ℤ, ltb_ℤ, neg_ℤ, negsuc, pos, positive_part, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Years
+
+year-long : (year : ℕ) → year_start year + 365 ≤ year_start (year + 1)
+year-long year = omega
+
+cycle-start : (year m : ℕ) → year_start (year + 400 * m) ≡ year_start year + 146097 * m
+cycle-start year m = omega
+
+cycle-leap : (year m : ℕ) → is_leap (year + 400 * m) ≡ is_leap year
+cycle-leap year m =
+  let one : (year + 400 * m) % 4 ≡ year % 4 = omega in
+  let two : (year + 400 * m) % 100 ≡ year % 100 = omega in
+  let three : (year + 400 * m) % 400 ≡ year % 400 = omega in
+  grind only (one, two, three)
+
+-- ---- Days of a year
+
+month-gap : (leap : Bool) (month : ℕ) → 1 ≤ month → month ≤ 12
+  → (month_start leap month + 28 ≤ month_start leap (month + 1)) × ((month_start leap (month + 1) ≤ 366) × (month_start leap month ≤ 335))
+month-gap leap month low high = grind
+
+day-near : (day : rule-Day) (year : ℕ) → is_usual_day day ≡ true → (pos 0 ≤ℤ day_in day year) × (day_in day year ≤ℤ pos 365)
+day-near (rule-Day.Julian day) year is = grind only (is)
+day-near (rule-Day.Ordinal day) year is = grind only (is)
+day-near (rule-Day.Week month week weekday) year is = grind (month-gap (is_leap year) month)
+
+day-cycle : (day : rule-Day) (year m : ℕ) → day_in day (year + 400 * m) ≡ day_in day year
+day-cycle (rule-Day.Julian day) year m = ap (λ leap. pos day -ℤ pos 1 +ℤ pos (cond (leap && leb 60 day) 1 0)) (cycle-leap year m)
+day-cycle (rule-Day.Ordinal day) year m = refl
+day-cycle (rule-Day.Week month week weekday) year m = grind only (cycle-leap year m, cycle-start year m)
+
+-- ---- Switches
+
+switch-cycle : (it : rule-Switch) (offset : ℤ) (year m : ℕ) → moment it (year + 400 * m) offset ≡ moment it year offset +ℤ pos m *ℤ pos 12622780800
+switch-cycle it offset year m = grind only (day-cycle it.day year m, cycle-start year m)
+
+rises-by : (a b : ℕ) (d e time offset : ℤ) → a + 365 ≤ b → pos 0 ≤ℤ e → d ≤ℤ pos 365
+  → (pos a +ℤ d) *ℤ pos 86400 +ℤ time -ℤ offset ≤ℤ (pos b +ℤ e) *ℤ pos 86400 +ℤ time -ℤ offset
+rises-by a b d e time offset long low high = omega (integers, long, low, high)
+
+switch-rises : (it : rule-Switch) (offset : ℤ) (year : ℕ) → is_usual_day it.day ≡ true → moment it year offset ≤ℤ moment it (year + 1) offset
+switch-rises it offset year is =
+  rises-by (year_start year) (year_start (year + 1)) (day_in it.day year) (day_in it.day (year + 1)) it.time offset
+    (year-long year) (day-near it.day (year + 1) is).0 (day-near it.day year is).1
+
+rises-over : (it : rule-Switch) (offset : ℤ) (year more : ℕ) → is_usual_day it.day ≡ true → moment it year offset ≤ℤ moment it (year + more) offset
+rises-over it offset year zero is = let same : year + 0 ≡ year = omega in subst (λ n. moment it year offset ≤ℤ moment it n offset) (sym same) omega
+rises-over it offset year (suc more) is =
+  let before = rises-over it offset year more is in
+  let last = switch-rises it offset (year + more) is in
+  let same : year + more + 1 ≡ year + suc more = omega in
+  subst (λ n. moment it year offset ≤ℤ moment it n offset) same (omega (integers, before, last))
+
+rises-to : (it : rule-Switch) (offset : ℤ) (year later : ℕ) → is_usual_day it.day ≡ true → year ≤ later → moment it year offset ≤ℤ moment it later offset
+rises-to it offset year later is less =
+  let same : year + (later - year) ≡ later = omega less in
+  subst (λ n. moment it year offset ≤ℤ moment it n offset) same (rises-over it offset year (later - year) is)
+
+-- A switch in any cycle is one of a year counted from here, or comes before all of those.
+pub nominal : (it : rule-Switch) (offset : ℤ) (year : ℕ) (cycles value : ℤ) → is_usual_day it.day ≡ true
+  → value ≡ moment it year offset +ℤ cycles *ℤ pos 12622780800
+  → ((near : ℕ) × (value ≡ moment it near offset)) ⊎ (value ≤ℤ moment it 0 offset)
+nominal it offset year (pos m) value is same = inl (year + 400 * m, same ∙ sym (switch-cycle it offset year m))
+nominal it offset year (negsuc m) value is same = decide (leb (400 * suc m) year) refl
+  where
+    decide : (far : Bool) → leb (400 * suc m) year ≡ far → ((near : ℕ) × (value ≡ moment it near offset)) ⊎ (value ≤ℤ moment it 0 offset)
+    decide true far =
+      let near = year - 400 * suc m in
+      let less : 400 * suc m ≤ year = grind only far in
+      let back : near + 400 * suc m ≡ year = omega less in
+      let again = switch-cycle it offset near (suc m) in
+      let moved = ap (λ n. moment it n offset) back in
+      inl (near, (let is : value ≡ moment it near offset = omega (integers, same, again, moved) in is))
+    decide false close =
+      let less : year ≤ 0 + 400 * suc m = grind only close in
+      let up = rises-to it offset year (0 + 400 * suc m) is less in
+      let again = switch-cycle it offset 0 (suc m) in
+      inr (omega (integers, same, up, again))
+
+-- ---- Which years a search has to look at
+
+far-below : (a b place : ℕ) (d time offset standard : ℤ) → a + 730 ≤ b → d ≤ℤ pos 365 → time ≤ℤ pos 604800 → standard -ℤ offset ≤ℤ pos 30000000
+  → pos (b * 86400) ≤ℤ pos place +ℤ standard → (pos a +ℤ d) *ℤ pos 86400 +ℤ time -ℤ offset <ℤ pos place
+far-below a b place d time offset standard long high late close starts = omega (integers, long, high, late, close, starts)
+
+far-above : (b c place : ℕ) (e time offset standard : ℤ) → b + 365 ≤ c → pos 0 ≤ℤ e → neg_ℤ (pos 604800) ≤ℤ time → offset -ℤ standard ≤ℤ pos 30000000
+  → pos place +ℤ standard <ℤ pos (b * 86400) → pos place <ℤ (pos c +ℤ e) *ℤ pos 86400 +ℤ time -ℤ offset
+far-above b c place e time offset standard long low early close ends = omega (integers, long, low, early, close, ends)
+
+-- ---- The best one so far
+
+pub last-step : (Seen : ℤ → Type 0) (place : ℤ) (best : Option ℤ) (it : ℤ) → Last Seen place best → Last (Also Seen it) place (latest_before place best it)
+last-step Seen place None it was = decide (ltb_ℤ it place) refl
+  where
+    decide : (is : Bool) → ltb_ℤ it place ≡ is → Last (Also Seen it) place (cond is (Some it) None)
+    decide true is = ((inr refl, (let less : it <ℤ place = grind only is in less)), λ other seen less. elim seen [
+        inl old ↦ absurd (was other old less)
+      | inr same ↦ (let no-more : other ≤ℤ it = omega (integers, same) in no-more) ])
+    decide false is = λ other seen less. elim seen [
+        inl old ↦ was other old less
+      | inr same ↦ (let not-less : ¬ (it <ℤ place) = grind only is in not-less (subst (λ x. x <ℤ place) same less)) ]
+last-step Seen place (Some best) it ((there, less), most) = decide (ltb_ℤ it place) refl (ltb_ℤ best it) refl
+  where
+    decide : (is : Bool) → ltb_ℤ it place ≡ is → (better : Bool) → ltb_ℤ best it ≡ better
+      → Last (Also Seen it) place (cond is (cond better (Some it) (Some best)) (Some best))
+    decide true is true better =
+      let under : it <ℤ place = grind only is in let over : best <ℤ it = grind only better in
+      ((inr refl, under), λ other seen below. elim seen [
+        inl old ↦ (let before = most other old below in let so : other ≤ℤ it = omega (integers, before, over) in so)
+      | inr same ↦ (let so : other ≤ℤ it = omega (integers, same) in so) ])
+    decide true is false better =
+      let over : it ≤ℤ best = grind only better in
+      ((inl there, less), λ other seen below. elim seen [
+        inl old ↦ most other old below
+      | inr same ↦ (let so : other ≤ℤ best = omega (integers, same, over) in so) ])
+    decide false is _ better =
+      let not-less : ¬ (it <ℤ place) = grind only is in
+      ((inl there, less), λ other seen below. elim seen [
+        inl old ↦ most other old below
+      | inr same ↦ absurd (not-less (subst (λ x. x <ℤ place) same below)) ])
+
+pub next-step : (Seen : ℤ → Type 0) (place : ℤ) (best : Option ℤ) (it : ℤ) → Next Seen place best → Next (Also Seen it) place (sooner place best it)
+next-step Seen place None it was = decide (leb_ℤ it place) refl
+  where
+    decide : (is : Bool) → leb_ℤ it place ≡ is → Next (Also Seen it) place (cond is None (Some it))
+    decide false is = ((inr refl, (let more : place <ℤ it = grind only is in more)), λ other seen more. elim seen [
+        inl old ↦ absurd (was other old more)
+      | inr same ↦ (let no-less : it ≤ℤ other = omega (integers, same) in no-less) ])
+    decide true is = λ other seen more. elim seen [
+        inl old ↦ was other old more
+      | inr same ↦ (let not-more : ¬ (place <ℤ it) = grind only is in not-more (subst (λ x. place <ℤ x) same more)) ]
+next-step Seen place (Some best) it ((there, more), least) = decide (leb_ℤ it place) refl (leb_ℤ best it) refl
+  where
+    decide : (is : Bool) → leb_ℤ it place ≡ is → (better : Bool) → leb_ℤ best it ≡ better
+      → Next (Also Seen it) place (cond is (Some best) (cond better (Some best) (Some it)))
+    decide false is false better =
+      let over : place <ℤ it = grind only is in let under : it <ℤ best = grind only better in
+      ((inr refl, over), λ other seen above. elim seen [
+        inl old ↦ (let before = least other old above in let so : it ≤ℤ other = omega (integers, before, under) in so)
+      | inr same ↦ (let so : it ≤ℤ other = omega (integers, same) in so) ])
+    decide false is true better =
+      let under : best ≤ℤ it = grind only better in
+      ((inl there, more), λ other seen above. elim seen [
+        inl old ↦ least other old above
+      | inr same ↦ (let so : best ≤ℤ other = omega (integers, same, under) in so) ])
+    decide true is _ better =
+      let not-more : ¬ (place <ℤ it) = grind only is in
+      ((inl there, more), λ other seen above. elim seen [
+        inl old ↦ least other old above
+      | inr same ↦ absurd (not-more (subst (λ x. place <ℤ x) same above)) ])
+
+-- ---- Seconds of UTC and places in the cycle
+
+pub low-word : (utc : ℤ) → in_word utc ≡ true → neg_ℤ (pos 9223372036854775808) ≤ℤ utc
+low-word utc is = grind only is
+
+pub high-word : (utc : ℤ) → in_word utc ≡ true → utc ≤ℤ pos 9223372036854775807
+high-word utc is = grind only is
+
+pub is-word : (utc : ℤ) → neg_ℤ (pos 9223372036854775808) ≤ℤ utc → utc ≤ℤ pos 9223372036854775807 → in_word utc ≡ true
+is-word utc low high = grind only (low, high)
+
+pub place-is : (utc : ℤ) → in_word utc ≡ true → (cycles : ℤ) × (pos (place utc) ≡ utc +ℤ pos 11644473600 +ℤ cycles *ℤ pos 12622780800)
+place-is utc is =
+  let low = low-word utc is in
+  let count = (positive_part (utc +ℤ pos 9224728208640000000) + 11644473600) / 12622780800 in
+  (pos 730800001 -ℤ pos count, omega (integers, low))
+
+-- ---- The last change
+
+pub last-found : (standard : ℤ) (it : rule-Daylight) (year : ℕ) (place : ℤ) → Last (Window-last standard it year) place (best-last standard it year place)
+last-found standard it year place = (last-step (Also (Also (Also (Also (Also (Also (Also None_yet (moment it.start (year - 2) standard)) (moment it.end (year - 2) it.kind.offset)) (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset)) (moment it.start (year + 1) standard)) place (latest_before place (latest_before place (latest_before place (latest_before place (latest_before place (latest_before place (latest_before place None (moment it.start (year - 2) standard)) (moment it.end (year - 2) it.kind.offset)) (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset)) (moment it.start (year + 1) standard)) (moment it.end (year + 1) it.kind.offset) (last-step (Also (Also (Also (Also (Also (Also None_yet (moment it.start (year - 2) standard)) (moment it.end (year - 2) it.kind.offset)) (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset)) place (latest_before place (latest_before place (latest_before place (latest_before place (latest_before place (latest_before place None (moment it.start (year - 2) standard)) (moment it.end (year - 2) it.kind.offset)) (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset)) (moment it.start (year + 1) standard) (last-step (Also (Also (Also (Also (Also None_yet (moment it.start (year - 2) standard)) (moment it.end (year - 2) it.kind.offset)) (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) place (latest_before place (latest_before place (latest_before place (latest_before place (latest_before place None (moment it.start (year - 2) standard)) (moment it.end (year - 2) it.kind.offset)) (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset) (last-step (Also (Also (Also (Also None_yet (moment it.start (year - 2) standard)) (moment it.end (year - 2) it.kind.offset)) (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) place (latest_before place (latest_before place (latest_before place (latest_before place None (moment it.start (year - 2) standard)) (moment it.end (year - 2) it.kind.offset)) (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard) (last-step (Also (Also (Also None_yet (moment it.start (year - 2) standard)) (moment it.end (year - 2) it.kind.offset)) (moment it.start (year - 1) standard)) place (latest_before place (latest_before place (latest_before place None (moment it.start (year - 2) standard)) (moment it.end (year - 2) it.kind.offset)) (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset) (last-step (Also (Also None_yet (moment it.start (year - 2) standard)) (moment it.end (year - 2) it.kind.offset)) place (latest_before place (latest_before place None (moment it.start (year - 2) standard)) (moment it.end (year - 2) it.kind.offset)) (moment it.start (year - 1) standard) (last-step (Also None_yet (moment it.start (year - 2) standard)) place (latest_before place None (moment it.start (year - 2) standard)) (moment it.end (year - 2) it.kind.offset) (last-step None_yet place None (moment it.start (year - 2) standard) (λ _ never _. never)))))))))
+
+pub last-has-start : (standard : ℤ) (it : rule-Daylight) (year near : ℕ) → Near-last year near → Window-last standard it year (moment it.start near standard)
+last-has-start standard it year near which = elim which [
+    inl same ↦ (inl (inl (inl (inl (inl (inl (inl (inr (ap (λ n. moment it.start n standard) same)))))))))
+  | inr (inl same) ↦ (inl (inl (inl (inl (inl (inr (ap (λ n. moment it.start n standard) same)))))))
+  | inr (inr (inl same)) ↦ (inl (inl (inl (inr (ap (λ n. moment it.start n standard) same)))))
+  | inr (inr (inr same)) ↦ (inl (inr (ap (λ n. moment it.start n standard) same))) ]
+
+pub last-has-end : (standard : ℤ) (it : rule-Daylight) (year near : ℕ) → Near-last year near → Window-last standard it year (moment it.end near it.kind.offset)
+last-has-end standard it year near which = elim which [
+    inl same ↦ (inl (inl (inl (inl (inl (inl (inr (ap (λ n. moment it.end n it.kind.offset) same))))))))
+  | inr (inl same) ↦ (inl (inl (inl (inl (inr (ap (λ n. moment it.end n it.kind.offset) same))))))
+  | inr (inr (inl same)) ↦ (inl (inl (inr (ap (λ n. moment it.end n it.kind.offset) same))))
+  | inr (inr (inr same)) ↦ (inr (ap (λ n. moment it.end n it.kind.offset) same)) ]
+
+pub last-from : (standard : ℤ) (it : rule-Daylight) (year : ℕ) (value : ℤ) → Window-last standard it year value → (near : ℕ) × ((value ≡ moment it.start near standard) ⊎ (value ≡ moment it.end near it.kind.offset))
+last-from standard it year value seen = elim seen [
+    inr same ↦ (year + 1, inr same)
+  | inl (inr same) ↦ (year + 1, inl same)
+  | inl (inl (inr same)) ↦ (year, inr same)
+  | inl (inl (inl (inr same))) ↦ (year, inl same)
+  | inl (inl (inl (inl (inr same)))) ↦ (year - 1, inr same)
+  | inl (inl (inl (inl (inl (inr same))))) ↦ (year - 1, inl same)
+  | inl (inl (inl (inl (inl (inl (inr same)))))) ↦ (year - 2, inr same)
+  | inl (inl (inl (inl (inl (inl (inl (inr same))))))) ↦ (year - 2, inl same)
+  | inl (inl (inl (inl (inl (inl (inl (inl never))))))) ↦ absurd never ]
+
+pub last-covers : (it : rule-Switch) (offset standard : ℤ) (year place : ℕ) (value : ℤ) → Usual it offset standard → InYear year place standard
+  → ((near : ℕ) × (value ≡ moment it near offset)) ⊎ (value ≤ℤ moment it 0 offset) → value <ℤ pos place
+  → (near : ℕ) × (Near-last year near × ((moment it near offset <ℤ pos place) × (value ≤ℤ moment it near offset)))
+last-covers it offset standard year place value (day, ((early, late), (apart, close))) (some, (starts, ends)) which less = elim which [
+    inl (near, same) ↦ choose near same (leb near (year - 2)) refl (leb (year + 2) near) refl
+  | inr under ↦ (year - 2, (inl refl, (oldest, (let up = rises-to it offset 0 (year - 2) day omega in omega (integers, up, under))))) ]
+  where
+    long : year_start (year - 2) + 730 ≤ year_start year
+    long = let one = year-long (year - 2) in let two = year-long (year - 1) in let a : year - 2 + 1 ≡ year - 1 = omega some in let b : year - 1 + 1 ≡ year = omega some in
+      let c = ap year_start a in let d = ap year_start b in omega (one, two, c, d)
+    oldest : moment it (year - 2) offset <ℤ pos place
+    oldest = far-below (year_start (year - 2)) (year_start year) place (day_in it.day (year - 2)) it.time offset standard long (day-near it.day (year - 2) day).1 late close starts
+    newest : pos place <ℤ moment it (year + 2) offset
+    newest = let same : year + 1 + 1 ≡ year + 2 = omega in
+      far-above (year_start (year + 1)) (year_start (year + 2)) place (day_in it.day (year + 2)) it.time offset standard (let one = year-long (year + 1) in let c = ap year_start same in omega (one, c)) (day-near it.day (year + 2) day).0 early apart ends
+    choose : (near : ℕ) → value ≡ moment it near offset → (old : Bool) → leb near (year - 2) ≡ old → (far : Bool) → leb (year + 2) near ≡ far
+      → (near : ℕ) × (Near-last year near × ((moment it near offset <ℤ pos place) × (value ≤ℤ moment it near offset)))
+    choose near same true old _ _ = (year - 2, (inl refl, (oldest, (let up = rises-to it offset near (year - 2) day (let so : near ≤ year - 2 = grind only old in so) in omega (integers, up, same)))))
+    choose near same false _ true far = absurd (let up = rises-to it offset (year + 2) near day (let so : year + 2 ≤ near = grind only far in so) in let over = newest in
+      let never : ¬ (value <ℤ pos place) = (λ under. absurd (let a : pos place <ℤ pos place = omega (integers, up, over, same, under) in omega (integers, a))) in never less)
+    choose near same false old false far =
+      let over : year - 2 < near = grind only old in let under : near < year + 2 = grind only far in
+      (near, (pick (eqb near (year - 1)) refl (eqb near year) refl, (subst (λ it. it <ℤ pos place) same less, omega (integers, same))))
+      where
+        pick : (one : Bool) → eqb near (year - 1) ≡ one → (two : Bool) → eqb near year ≡ two → Near-last year near
+        pick true is _ _ = inr (inl (grind only is))
+        pick false _ true is = inr (inr (inl (grind only is)))
+        pick false not-one false not-two =
+          let over : year - 2 < near = grind only old in let under : near < year + 2 = grind only far in
+          let a : ¬ (near ≡ year - 1) = grind only not-one in let b : ¬ (near ≡ year) = grind only not-two in inr (inr (inr (omega (some, over, under, a, b))))
+
+-- ---- The next change
+
+pub next-found : (standard : ℤ) (it : rule-Daylight) (year : ℕ) (place : ℤ) → Next (Window-next standard it year) place (best-next standard it year place)
+next-found standard it year place = (next-step (Also (Also (Also (Also (Also (Also (Also None_yet (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset)) (moment it.start (year + 1) standard)) (moment it.end (year + 1) it.kind.offset)) (moment it.start (year + 2) standard)) place (sooner place (sooner place (sooner place (sooner place (sooner place (sooner place (sooner place None (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset)) (moment it.start (year + 1) standard)) (moment it.end (year + 1) it.kind.offset)) (moment it.start (year + 2) standard)) (moment it.end (year + 2) it.kind.offset) (next-step (Also (Also (Also (Also (Also (Also None_yet (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset)) (moment it.start (year + 1) standard)) (moment it.end (year + 1) it.kind.offset)) place (sooner place (sooner place (sooner place (sooner place (sooner place (sooner place None (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset)) (moment it.start (year + 1) standard)) (moment it.end (year + 1) it.kind.offset)) (moment it.start (year + 2) standard) (next-step (Also (Also (Also (Also (Also None_yet (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset)) (moment it.start (year + 1) standard)) place (sooner place (sooner place (sooner place (sooner place (sooner place None (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset)) (moment it.start (year + 1) standard)) (moment it.end (year + 1) it.kind.offset) (next-step (Also (Also (Also (Also None_yet (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset)) place (sooner place (sooner place (sooner place (sooner place None (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset)) (moment it.start (year + 1) standard) (next-step (Also (Also (Also None_yet (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) place (sooner place (sooner place (sooner place None (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset) (next-step (Also (Also None_yet (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) place (sooner place (sooner place None (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard) (next-step (Also None_yet (moment it.start (year - 1) standard)) place (sooner place None (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset) (next-step None_yet place None (moment it.start (year - 1) standard) (λ _ never _. never)))))))))
+
+pub next-has-start : (standard : ℤ) (it : rule-Daylight) (year near : ℕ) → Near-next year near → Window-next standard it year (moment it.start near standard)
+next-has-start standard it year near which = elim which [
+    inl same ↦ (inl (inl (inl (inl (inl (inl (inl (inr (ap (λ n. moment it.start n standard) same)))))))))
+  | inr (inl same) ↦ (inl (inl (inl (inl (inl (inr (ap (λ n. moment it.start n standard) same)))))))
+  | inr (inr (inl same)) ↦ (inl (inl (inl (inr (ap (λ n. moment it.start n standard) same)))))
+  | inr (inr (inr same)) ↦ (inl (inr (ap (λ n. moment it.start n standard) same))) ]
+
+pub next-has-end : (standard : ℤ) (it : rule-Daylight) (year near : ℕ) → Near-next year near → Window-next standard it year (moment it.end near it.kind.offset)
+next-has-end standard it year near which = elim which [
+    inl same ↦ (inl (inl (inl (inl (inl (inl (inr (ap (λ n. moment it.end n it.kind.offset) same))))))))
+  | inr (inl same) ↦ (inl (inl (inl (inl (inr (ap (λ n. moment it.end n it.kind.offset) same))))))
+  | inr (inr (inl same)) ↦ (inl (inl (inr (ap (λ n. moment it.end n it.kind.offset) same))))
+  | inr (inr (inr same)) ↦ (inr (ap (λ n. moment it.end n it.kind.offset) same)) ]
+
+pub next-from : (standard : ℤ) (it : rule-Daylight) (year : ℕ) (value : ℤ) → Window-next standard it year value → (near : ℕ) × ((value ≡ moment it.start near standard) ⊎ (value ≡ moment it.end near it.kind.offset))
+next-from standard it year value seen = elim seen [
+    inr same ↦ (year + 2, inr same)
+  | inl (inr same) ↦ (year + 2, inl same)
+  | inl (inl (inr same)) ↦ (year + 1, inr same)
+  | inl (inl (inl (inr same))) ↦ (year + 1, inl same)
+  | inl (inl (inl (inl (inr same)))) ↦ (year, inr same)
+  | inl (inl (inl (inl (inl (inr same))))) ↦ (year, inl same)
+  | inl (inl (inl (inl (inl (inl (inr same)))))) ↦ (year - 1, inr same)
+  | inl (inl (inl (inl (inl (inl (inl (inr same))))))) ↦ (year - 1, inl same)
+  | inl (inl (inl (inl (inl (inl (inl (inl never))))))) ↦ absurd never ]
+
+pub next-covers : (it : rule-Switch) (offset standard : ℤ) (year place : ℕ) (value : ℤ) → Usual it offset standard → InYear year place standard
+  → ((near : ℕ) × (value ≡ moment it near offset)) ⊎ (value ≤ℤ moment it 0 offset) → pos place <ℤ value
+  → (near : ℕ) × (Near-next year near × ((pos place <ℤ moment it near offset) × (moment it near offset ≤ℤ value)))
+next-covers it offset standard year place value (day, ((early, late), (apart, close))) (some, (starts, ends)) which more = elim which [
+    inl (near, same) ↦ choose near same (leb near (year - 2)) refl (leb (year + 2) near) refl
+  | inr under ↦ absurd (let up = rises-to it offset 0 (year - 2) day omega in let old = oldest in let never : ⊥ = omega (integers, up, under, old, more) in never) ]
+  where
+    long : year_start (year - 2) + 730 ≤ year_start year
+    long = let one = year-long (year - 2) in let two = year-long (year - 1) in let a : year - 2 + 1 ≡ year - 1 = omega some in let b : year - 1 + 1 ≡ year = omega some in
+      let c = ap year_start a in let d = ap year_start b in omega (one, two, c, d)
+    oldest : moment it (year - 2) offset <ℤ pos place
+    oldest = far-below (year_start (year - 2)) (year_start year) place (day_in it.day (year - 2)) it.time offset standard long (day-near it.day (year - 2) day).1 late close starts
+    newest : pos place <ℤ moment it (year + 2) offset
+    newest = let same : year + 1 + 1 ≡ year + 2 = omega in
+      far-above (year_start (year + 1)) (year_start (year + 2)) place (day_in it.day (year + 2)) it.time offset standard (let one = year-long (year + 1) in let c = ap year_start same in omega (one, c)) (day-near it.day (year + 2) day).0 early apart ends
+    choose : (near : ℕ) → value ≡ moment it near offset → (old : Bool) → leb near (year - 2) ≡ old → (far : Bool) → leb (year + 2) near ≡ far
+      → (near : ℕ) × (Near-next year near × ((pos place <ℤ moment it near offset) × (moment it near offset ≤ℤ value)))
+    choose near same true old _ _ = absurd (let up = rises-to it offset near (year - 2) day (let so : near ≤ year - 2 = grind only old in so) in let under = oldest in let never : ⊥ = omega (integers, up, under, same, more) in never)
+    choose near same false _ true far = (year + 2, (inr (inr (inr refl)), (newest, (let up = rises-to it offset (year + 2) near day (let so : year + 2 ≤ near = grind only far in so) in omega (integers, up, same)))))
+    choose near same false old false far =
+      (near, (pick (eqb near (year - 1)) refl (eqb near year) refl, (subst (λ it. pos place <ℤ it) same more, omega (integers, same))))
+      where
+        pick : (one : Bool) → eqb near (year - 1) ≡ one → (two : Bool) → eqb near year ≡ two → Near-next year near
+        pick true is _ _ = inl (grind only is)
+        pick false _ true is = inr (inl (grind only is))
+        pick false not-one false not-two =
+          let over : year - 2 < near = grind only old in let under : near < year + 2 = grind only far in
+          let a : ¬ (near ≡ year - 1) = grind only not-one in let b : ¬ (near ≡ year) = grind only not-two in inr (inr (inl (omega (some, over, under, a, b))))

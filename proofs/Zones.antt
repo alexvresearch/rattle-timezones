@@ -18,7 +18,7 @@ from std.Path use refl, subst, sym, ◌≡◌
 -- ---- The binary search
 
 -- In an ordered list every later change is after the first.
-later-than : (last utc : ℤ) (changes : List zone-Change) (at : ℕ) (change : zone-Change)
+pub later-than : (last utc : ℤ) (changes : List zone-Change) (at : ℕ) (change : zone-Change)
   → ordered_after (Some last) changes ≡ true → get_elem? changes at ≡ Some change → ltb_ℤ last change.at ≡ true
 later-than last utc [] at change ordered is = grind only is
 later-than last utc (x ∷ rest) zero change ordered is = grind only (ordered, is)

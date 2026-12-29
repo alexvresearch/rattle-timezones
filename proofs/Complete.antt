@@ -1,0 +1,437 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Complete {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleIntegers.Proofs.Integer use integers
+from Rattle.timezones.crate.proofs.Finds use rule-first, rule-last
+from Rattle.timezones.crate.proofs.Switches use high-word, is-word, low-word
+from Rattle.timezones.crate.proofs.Zones use has-started, later-than, not-started, started-fits
+from Rattle.timezones.specs use Sound, PageOf, best-last, change_page, place, standard_year, ChangesAt, IsLast, IsNext, IsPage, IsStored, Last, Next, RuleChanges, collect_changes, first_in, from_second, has_usual_rule, in_i64, in_word, is_in, is_ordered, is_rising, is_usual, later_change, next_change, ordered_after, page_end, previous_at_count, previous_change, rising_after, rule_next, rule_previous, started
+from Rattle.timezones.types use rule-Daylight, rule-Rule, zone-Change, zone-PageError, zone-Zone
+from RattleGenerated.Prelude use Err, None, Ok, Option, Some, ⊤
+from RattleIntegers.Integer use eqb_ℤ, leb_ℤ, ltb_ℤ, neg_ℤ, pos, ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from native.Bool use eqb, leb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The stored changes
+
+in-order : (last : Option ℤ) (changes : List zone-Change) (i j : ℕ) (one two : zone-Change) → ordered_after last changes ≡ true
+  → get_elem? changes i ≡ Some one → get_elem? changes j ≡ Some two → i ≤ j → one.at ≤ℤ two.at
+in-order last [] i j one two ordered here there less = grind only here
+in-order last (x ∷ rest) zero zero one two ordered here there less = grind only (here, there)
+in-order last (x ∷ rest) zero (suc j) one two ordered here there less =
+  let after = later-than {𝓁} x.at x.at rest j two (grind only ordered) there in grind only (here, after)
+in-order last (x ∷ rest) (suc i) zero one two ordered here there less = absurd (omega less)
+in-order last (x ∷ rest) (suc i) (suc j) one two ordered here there less = in-order (Some x.at) rest i j one two (grind only ordered) here there (omega less)
+
+inside : (changes : List zone-Change) (at : ℕ) (change : zone-Change) → get_elem? changes at ≡ Some change → at < length changes
+inside [] at change is = grind only is
+inside (x ∷ rest) zero change is = grind
+inside (x ∷ rest) (suc at) change is = let more = inside rest at change is in grind only more
+
+has-one : (changes : List zone-Change) (at : ℕ) → at < length changes → (change : zone-Change) × (get_elem? changes at ≡ Some change)
+has-one [] at less = absurd (grind only less)
+has-one (x ∷ rest) zero less = (x, refl)
+has-one (x ∷ rest) (suc at) less = has-one rest at (grind only less)
+
+none-there : (changes : List zone-Change) (at : ℕ) → get_elem? changes at ≡ None → length changes ≤ at
+none-there [] at is = grind
+none-there (x ∷ rest) zero is = grind only is
+none-there (x ∷ rest) (suc at) is = let more = none-there rest at is in grind only more
+
+-- A change is among the first ones exactly if it has happened.
+past : (zone : zone-Zone) (utc : ℤ) (at : ℕ) (change : zone-Change) → is_ordered zone.changes ≡ true → get_elem? zone.changes at ≡ Some change
+  → change.at ≤ℤ utc → at + 1 ≤ started utc zone.changes
+past zone utc at change ordered is less = has-started {𝓁} None utc zone.changes at change ordered is (grind only less)
+
+ahead : (zone : zone-Zone) (utc : ℤ) (at : ℕ) (change : zone-Change) → is_ordered zone.changes ≡ true → get_elem? zone.changes at ≡ Some change
+  → started utc zone.changes ≤ at → utc <ℤ change.at
+ahead zone utc at change ordered is few = decide (leb_ℤ change.at utc) refl
+  where
+    decide : (is : Bool) → leb_ℤ change.at utc ≡ is → utc <ℤ change.at
+    decide true so = absurd (let many = past zone utc at change ordered is (grind only so) in omega (many, few))
+    decide false so = grind only so
+
+behind : (zone : zone-Zone) (utc : ℤ) (at : ℕ) (change : zone-Change) → get_elem? zone.changes at ≡ Some change
+  → at + 1 ≤ started utc zone.changes → change.at ≤ℤ utc
+behind zone utc at change is many = decide (ltb_ℤ utc change.at) refl
+  where
+    decide : (is : Bool) → ltb_ℤ utc change.at ≡ is → change.at ≤ℤ utc
+    decide true so = absurd (let few = not-started {𝓁} utc zone.changes at change is so in omega (many, few))
+    decide false so = grind only so
+
+-- ---- Looking back
+
+abbrev stored_at : zone-Zone → ℕ → Option ℤ
+stored_at zone count = cond (eqb count 0) None (elim (get_elem? zone.changes (count - 1)) [ None ↦ None | Some change ↦ Some change.at ])
+
+stored-last : (zone : zone-Zone) (utc : ℤ) → is_ordered zone.changes ≡ true → Last (IsStored zone) utc (stored_at zone (started (utc -ℤ pos 1) zone.changes))
+stored-last zone utc ordered = decide (started (utc -ℤ pos 1) zone.changes) refl
+  where
+    before : ℤ
+    before = utc -ℤ pos 1
+    decide : (count : ℕ) → started before zone.changes ≡ count → Last (IsStored zone) utc (stored_at zone count)
+    decide zero is = λ u (at, (change, (there, same))) less.
+      let early : change.at ≤ℤ before = omega (integers, same, less) in
+      let many = past zone before at change ordered there early in absurd (omega (many, is))
+    decide (suc count) is = found (has-one zone.changes count (let fits = started-fits {𝓁} before zone.changes in omega (fits, is)))
+      where
+        found : ((change : zone-Change) × (get_elem? zone.changes count ≡ Some change)) → Last (IsStored zone) utc (stored_at zone (suc count))
+        found (change, there) =
+          let early = behind zone before count change there (omega is) in
+          let result : stored_at zone (suc count) ≡ Some change.at = grind only there in
+          subst (Last (IsStored zone) utc) (sym result) (((count, (change, (there, refl))), omega (integers, early)), λ u (at, (other, (here, same))) less.
+            let soon : other.at ≤ℤ before = omega (integers, same, less) in
+            let many = past zone before at other ordered here soon in
+            let order = in-order None zone.changes at count other change ordered here there (omega (many, is)) in
+            subst (λ x. x ≤ℤ change.at) same order)
+
+stored-word : (zone : zone-Zone) (at : ℤ) → Sound zone → IsStored zone at → in_word at ≡ true
+stored-word zone at (_, (words, _)) (i, (change, (is, same))) = subst (λ x. in_word x ≡ true) same (words i change is)
+
+-- The stored changes are the only ones.
+only-stored : (zone : zone-Zone) (utc : ℤ) (stored : Option ℤ) → Last (IsStored zone) utc stored
+  → ((u : ℤ) → ChangesAt zone u → u <ℤ utc → IsStored zone u) → IsLast (ChangesAt zone) utc stored
+only-stored zone utc None none only = λ u changes _ less. none u (only u changes less) less
+only-stored zone utc (Some last) ((is, less), most) only = ((inl is, less), λ u changes under. most u (only u changes under) under)
+
+as_rule : (zone : zone-Zone) (it rule : rule-Rule) (u : ℤ) → zone.rule ≡ Some it → zone.rule ≡ Some rule → RuleChanges it u → RuleChanges rule u
+as_rule zone it rule u here there changes = let same : it ≡ rule = grind only (here, there) in subst (λ x. RuleChanges x u) same changes
+
+join-last : (zone : zone-Zone) (rule : rule-Rule) (utc : ℤ) (stored recurring : Option ℤ) → Sound zone → zone.rule ≡ Some rule → in_word utc ≡ true
+  → Last (IsStored zone) utc stored → ((u : ℤ) → IsStored zone u → u <ℤ utc) → IsLast (RuleChanges rule) utc recurring
+  → IsLast (ChangesAt zone) utc (later_change stored recurring)
+join-last zone rule utc None None sound is word old all new = λ u changes inside less. elim changes [
+    inl stored ↦ old u stored less
+  | inr (it, (same, (switches, _))) ↦ new u (as_rule zone it rule u same is switches) inside less ]
+join-last zone rule utc None (Some at) sound is word old all ((switches, under), most) =
+  ((inr (rule, (is, (switches, λ u stored. absurd (old u stored (all u stored))))), under), λ u changes less. elim changes [
+    inl stored ↦ absurd (old u stored less)
+  | inr (it, (same, (others, _))) ↦ most u (as_rule zone it rule u same is others) less ])
+join-last zone rule utc (Some last) None sound is word ((stored, under), most) all new =
+  ((inl stored, under), λ u changes less. elim changes [
+    inl other ↦ most u other less
+  | inr (it, (same, (others, late))) ↦ absurd (
+      let after = late last stored in let low = low-word {𝓁} last (stored-word zone last sound stored) in let high = high-word {𝓁} utc word in
+      new u (as_rule zone it rule u same is others) (is-word {𝓁} u (omega (integers, after, low)) (omega (integers, less, high))) less) ])
+join-last zone rule utc (Some last) (Some at) sound is word ((stored, under), most) all ((switches, below), top) = decide (ltb_ℤ last at) refl
+  where
+    decide : (newer : Bool) → ltb_ℤ last at ≡ newer → IsLast (ChangesAt zone) utc (cond newer (Some at) (Some last))
+    decide true so =
+      let after : last <ℤ at = grind only so in
+      ((inr (rule, (is, (switches, λ u other. (let a = most u other (all u other) in omega (integers, a, after))))), below), λ u changes less. elim changes [
+        inl other ↦ (let a = most u other less in let b : u ≤ℤ at = omega (integers, a, after) in b)
+      | inr (it, (same, (others, _))) ↦ top u (as_rule zone it rule u same is others) less ])
+    decide false so =
+      let after : at ≤ℤ last = grind only so in
+      ((inl stored, under), λ u changes less. elim changes [
+        inl other ↦ most u other less
+      | inr (it, (same, (others, _))) ↦ (let a = top u (as_rule zone it rule u same is others) less in let b : u ≤ℤ last = omega (integers, a, after) in b) ])
+
+pub zone-last : (zone : zone-Zone) (utc : ℤ) → Sound zone → has_usual_rule zone ≡ true → in_word utc ≡ true → IsLast (ChangesAt zone) utc (previous_change zone utc)
+zone-last zone utc sound usual word = decide (in_word (utc -ℤ pos 1)) refl
+  where
+    before : ℤ
+    before = utc -ℤ pos 1
+    ordered : is_ordered zone.changes ≡ true
+    ordered = sound.0
+    count : ℕ
+    count = started before zone.changes
+    whole : (full : Bool) → eqb count (length zone.changes) ≡ full → (rule : Option rule-Rule) → zone.rule ≡ rule → IsLast (ChangesAt zone) utc (previous_at_count zone utc count)
+    whole false short rule is =
+      let result : previous_at_count zone utc count ≡ stored_at zone count = grind only short in
+      let fits = started-fits {𝓁} before zone.changes in
+      let less : count < length zone.changes = grind only (short, fits) in
+      let (change, there) = has-one zone.changes count less in
+      let late = ahead zone before count change ordered there omega in
+      subst (IsLast (ChangesAt zone) utc) (sym result) (only-stored zone utc (stored_at zone count) (stored-last zone utc ordered) (λ u changes under. elim changes [
+          inl stored ↦ stored
+        | inr (_, (_, (_, after))) ↦ absurd (let a = after change.at (count, (change, (there, refl))) in let never : ⊥ = omega (integers, a, late, under) in never) ]))
+    whole true full None is =
+      let result : previous_at_count zone utc count ≡ stored_at zone count = grind only (full, is) in
+      subst (IsLast (ChangesAt zone) utc) (sym result) (only-stored zone utc (stored_at zone count) (stored-last zone utc ordered) (λ u changes under. elim changes [
+          inl stored ↦ stored
+        | inr (it, (same, _)) ↦ absurd (let never : ⊥ = grind only (same, is) in never) ]))
+    whole true full (Some rule) is =
+      let result : previous_at_count zone utc count ≡ later_change (stored_at zone count) (rule_previous rule utc) = grind only (full, is) in
+      let all : (u : ℤ) → IsStored zone u → u <ℤ utc = λ u (at, (change, (there, same))).
+        (let less = inside zone.changes at change there in let a = behind zone before at change there (grind only (less, full)) in omega (integers, same, a)) in
+      let fine : is_usual rule ≡ true = grind only (usual, is) in
+      subst (IsLast (ChangesAt zone) utc) (sym result) (join-last zone rule utc (stored_at zone count) (rule_previous rule utc) sound is word (stored-last zone utc ordered) all
+        (rule-last {𝓁} rule utc fine (sound.1.1 rule is) word))
+    decide : (fits : Bool) → in_word before ≡ fits → IsLast (ChangesAt zone) utc (previous_change zone utc)
+    decide true fits =
+      let result : previous_change zone utc ≡ previous_at_count zone utc count = grind only fits in
+      subst (IsLast (ChangesAt zone) utc) (sym result) (whole (eqb count (length zone.changes)) refl zone.rule refl)
+    decide false over =
+      let result : previous_change zone utc ≡ None = grind only over in
+      subst (IsLast (ChangesAt zone) utc) (sym result) (λ u _ inside less.
+        (let a = low-word {𝓁} u inside in let b = high-word {𝓁} utc word in
+         let fits = is-word {𝓁} before (omega (integers, a, less)) (omega (integers, b)) in absurd (grind only (fits, over))))
+
+-- ---- Looking ahead
+
+pub zone-next : (zone : zone-Zone) (utc : ℤ) → Sound zone → has_usual_rule zone ≡ true → in_word utc ≡ true → IsNext (ChangesAt zone) utc (next_change zone utc)
+zone-next zone utc sound usual word = decide (get_elem? zone.changes count) refl
+  where
+    ordered : is_ordered zone.changes ≡ true
+    ordered = sound.0
+    count : ℕ
+    count = started utc zone.changes
+    after : get_elem? zone.changes count ≡ None → (rule : Option rule-Rule) → zone.rule ≡ rule → IsNext (ChangesAt zone) utc (next_change zone utc)
+    after none rule is = by_rule rule is
+      where
+        all : (u : ℤ) → IsStored zone u → u ≤ℤ utc
+        all u (at, (change, (there, same))) =
+          let less = inside zone.changes at change there in let short = none-there zone.changes count none in
+          let a = behind zone utc at change there (omega (less, short)) in subst (λ x. x ≤ℤ utc) same a
+        by_rule : (rule : Option rule-Rule) → zone.rule ≡ rule → IsNext (ChangesAt zone) utc (next_change zone utc)
+        by_rule None is =
+          let result : next_change zone utc ≡ None = grind only (none, is) in
+          subst (IsNext (ChangesAt zone) utc) (sym result) (λ u changes _ more. elim changes [
+              inl stored ↦ (let a = all u stored in let never : ⊥ = omega (integers, a, more) in never)
+            | inr (it, (same, _)) ↦ (let never : ⊥ = grind only (same, is) in never) ])
+        by_rule (Some rule) is =
+          let result : next_change zone utc ≡ rule_next rule utc = grind only (none, is) in
+          let fine : is_usual rule ≡ true = grind only (usual, is) in
+          subst (IsNext (ChangesAt zone) utc) (sym result) (recurring (rule_next rule utc) (rule-first {𝓁} rule utc fine (sound.1.1 rule is) word))
+          where
+            recurring : (found : Option ℤ) → IsNext (RuleChanges rule) utc found → IsNext (ChangesAt zone) utc found
+            recurring None new = λ u changes fits more. elim changes [
+                inl stored ↦ (let a = all u stored in let never : ⊥ = omega (integers, a, more) in never)
+              | inr (it, (same, (others, _))) ↦ new u (as_rule zone it rule u same is others) fits more ]
+            recurring (Some at) ((switches, over), least) =
+              ((inr (rule, (is, (switches, λ u stored. (let a = all u stored in omega (integers, a, over))))), over), λ u changes more. elim changes [
+                inl stored ↦ absurd (let a = all u stored in let never : ⊥ = omega (integers, a, more) in never)
+              | inr (it, (same, (others, _))) ↦ least u (as_rule zone it rule u same is others) more ])
+    decide : (found : Option zone-Change) → get_elem? zone.changes count ≡ found → IsNext (ChangesAt zone) utc (next_change zone utc)
+    decide None none = after none zone.rule refl
+    decide (Some change) there =
+      let result : next_change zone utc ≡ Some change.at = grind only there in
+      let over = ahead zone utc count change ordered there omega in
+      subst (IsNext (ChangesAt zone) utc) (sym result) ((inl (count, (change, (there, refl))), over), λ u changes more. elim changes [
+          inl (at, (other, (here, same))) ↦ by_place at other here same more (leb count at) refl
+        | inr (_, (_, (_, late))) ↦ (let a = late change.at (count, (change, (there, refl))) in let b : change.at ≤ℤ u = omega (integers, a) in b) ])
+      where
+        by_place : (at : ℕ) (other : zone-Change) {u : ℤ} → get_elem? zone.changes at ≡ Some other → other.at ≡ u → utc <ℤ u → (later : Bool) → leb count at ≡ later → change.at ≤ℤ u
+        by_place at other here same more true so = subst (λ x. change.at ≤ℤ x) same (in-order None zone.changes count at change other ordered there here (grind only so))
+        by_place at other here same more false so =
+          absurd (let a = behind zone utc at other here (let less : at < count = grind only so in omega less) in let never : ⊥ = omega (integers, same, a, more) in never)
+
+-- ---- Pages of changes
+
+abbrev Fits : Option ℤ → Type 0
+Fits None = ⊤
+Fits (Some at) = in_word at ≡ true
+
+fits-word : (value : ℤ) → Fits (in_i64 value)
+fits-word value = decide (in_word value) refl
+  where
+    decide : (is : Bool) → in_word value ≡ is → Fits (cond is (Some value) None)
+    decide true is = is
+    decide false _ = tt
+
+previous-fits : (zone : zone-Zone) (utc : ℤ) → Sound zone → Fits (previous_change zone utc)
+previous-fits zone utc sound = first (in_i64 (utc -ℤ pos 1))
+  where
+    stored : (count : ℕ) → Fits (stored_at zone count)
+    stored zero = tt
+    stored (suc count) = subst Fits (let result : elim (get_elem? zone.changes count) [ None ↦ None | Some change ↦ Some change.at ] ≡ stored_at zone (suc count) = grind in result) (by_change (get_elem? zone.changes count) refl)
+      where
+        by_change : (found : Option zone-Change) → get_elem? zone.changes count ≡ found → Fits (elim found [ None ↦ None | Some change ↦ Some change.at ])
+        by_change None _ = tt
+        by_change (Some change) is = sound.1.0 count change is
+    either : (one two : Option ℤ) → Fits one → Fits two → Fits (later_change one two)
+    either None two _ fits = fits
+    either (Some one) None fits _ = fits
+    either (Some one) (Some two) a b = pick (ltb_ℤ one two)
+      where
+        pick : (is : Bool) → Fits (cond is (Some two) (Some one))
+        pick true = b
+        pick false = a
+    recurring : (rule : rule-Rule) → Fits (rule_previous rule utc)
+    recurring rule = elim rule.daylight as (λ day. Fits (rule_previous (record { standard = rule.standard; daylight = day }) utc)) [
+        None ↦ tt
+      | Some it ↦ by_best (best-last rule.standard.offset it (standard_year (place utc) rule.standard.offset) (pos (place utc))) ]
+      where
+        by_best : (found : Option ℤ) → Fits (elim found [ None ↦ None | Some found ↦ in_i64 (utc +ℤ (found -ℤ pos (place utc))) ])
+        by_best None = tt
+        by_best (Some found) = fits-word (utc +ℤ (found -ℤ pos (place utc)))
+    at_count : (count : ℕ) → Fits (previous_at_count zone utc count)
+    at_count count = by_end (eqb count (length zone.changes)) zone.rule
+      where
+        by_end : (full : Bool) (rule : Option rule-Rule) → Fits (cond full (elim rule [ None ↦ stored_at zone count | Some rule ↦ later_change (stored_at zone count) (rule_previous rule utc) ]) (stored_at zone count))
+        by_end false _ = stored count
+        by_end true None = stored count
+        by_end true (Some rule) = either (stored_at zone count) (rule_previous rule utc) (stored count) (recurring rule)
+    first : (before : Option ℤ) → Fits (elim before [ None ↦ None | Some before ↦ previous_at_count zone utc (started before zone.changes) ])
+    first None = tt
+    first (Some before) = at_count (started before zone.changes)
+
+-- The first change from a second on, that comes before the end.
+abbrev IsFirst : zone-Zone → (start end : ℤ) → Option ℤ → Type 0
+IsFirst zone start end None = (u : ℤ) → ChangesAt zone u → start ≤ℤ u → ¬ (u <ℤ end)
+IsFirst zone start end (Some at) = (ChangesAt zone at × ((start ≤ℤ at) × (at <ℤ end))) × ((u : ℤ) → ChangesAt zone u → start ≤ℤ u → at ≤ℤ u)
+
+abbrev cut : Option ℤ → (start end : ℤ) → Option ℤ
+cut found start end = elim found [ None ↦ None | Some at ↦ cond (leb_ℤ start at && ltb_ℤ at end) (Some at) None ]
+
+-- What it takes for a found change to be the first one.
+abbrev Leads : zone-Zone → (start : ℤ) → Option ℤ → Type 0
+Leads zone start None = (u : ℤ) → ChangesAt zone u → in_word u ≡ true → ¬ (start ≤ℤ u)
+Leads zone start (Some at) = (ChangesAt zone at × (start ≤ℤ at)) × ((u : ℤ) → ChangesAt zone u → start ≤ℤ u → at ≤ℤ u)
+
+leads-first : (zone : zone-Zone) (start end : ℤ) (found : Option ℤ) → in_word start ≡ true → in_word end ≡ true → Leads zone start found → IsFirst zone start end (cut found start end)
+leads-first zone start end None begins ends none = λ u changes from less.
+  none u changes (let a = low-word {𝓁} start begins in let b = high-word {𝓁} end ends in is-word {𝓁} u (omega (integers, a, from)) (omega (integers, b, less))) from
+leads-first zone start end (Some at) begins ends ((changes, from), least) = decide (ltb_ℤ at end) refl
+  where
+    late : leb_ℤ start at ≡ true
+    late = grind only from
+    decide : (is : Bool) → ltb_ℤ at end ≡ is → IsFirst zone start end (cond (leb_ℤ start at && ltb_ℤ at end) (Some at) None)
+    decide true is =
+      let result : cond (leb_ℤ start at && ltb_ℤ at end) (Some at) None ≡ Some at = grind only (late, is) in
+      subst (IsFirst zone start end) (sym result) ((changes, (from, grind only is)), least)
+    decide false is =
+      let result : cond (leb_ℤ start at && ltb_ℤ at end) (Some at) None ≡ None = grind only (late, is) in
+      subst (IsFirst zone start end) (sym result) (λ u other after less.
+        (let a = least u other after in let b : end ≤ℤ at = grind only is in let never : ⊥ = omega (integers, a, b, less) in never))
+
+from-second : (zone : zone-Zone) (start : ℤ) → Sound zone → has_usual_rule zone ≡ true → in_word start ≡ true → Leads zone start (from_second zone start)
+from-second zone start sound usual word = decide (in_word (start -ℤ pos 1)) refl
+  where
+    before : ℤ
+    before = start -ℤ pos 1
+    from_next : (found : Option ℤ) → IsNext (ChangesAt zone) before found → Leads zone start found
+    from_next None none = λ u changes fits from. none u changes fits (omega (integers, from))
+    from_next (Some at) ((changes, over), least) = ((changes, omega (integers, over)), λ u other from. least u other (omega (integers, from)))
+    decide : (fits : Bool) → in_word before ≡ fits → Leads zone start (from_second zone start)
+    decide true fits =
+      let result : from_second zone start ≡ next_change zone before = grind only fits in
+      subst (Leads zone start) (sym result) (from_next (next_change zone before) (zone-next zone before sound usual fits))
+    decide false over = by_first (previous_change zone (start +ℤ pos 1)) refl
+      where
+        lowest : start ≡ neg_ℤ (pos 9223372036854775808)
+        lowest = by_low (leb_ℤ (neg_ℤ (pos 9223372036854775807)) start) refl
+          where
+            by_low : (is : Bool) → leb_ℤ (neg_ℤ (pos 9223372036854775807)) start ≡ is → start ≡ neg_ℤ (pos 9223372036854775808)
+            by_low true is = absurd (let b = high-word {𝓁} start word in let a : neg_ℤ (pos 9223372036854775807) ≤ℤ start = grind only is in
+              let fits = is-word {𝓁} before (omega (integers, a)) (omega (integers, b)) in let never : ⊥ = grind only (fits, over) in never)
+            by_low false is = let a = low-word {𝓁} start word in let b : start <ℤ neg_ℤ (pos 9223372036854775807) = grind only is in omega (integers, a, b)
+        above : in_word (start +ℤ pos 1) ≡ true
+        above = is-word {𝓁} (start +ℤ pos 1) (omega (integers, lowest)) (omega (integers, lowest))
+        back : IsLast (ChangesAt zone) (start +ℤ pos 1) (previous_change zone (start +ℤ pos 1))
+        back = zone-last zone (start +ℤ pos 1) sound usual above
+        strictly : ((u : ℤ) → ChangesAt zone u → in_word u ≡ true → ¬ (u <ℤ start +ℤ pos 1)) → (u : ℤ) → ChangesAt zone u → start ≤ℤ u → start <ℤ u
+        strictly first u changes from = pick (ltb_ℤ start u) refl
+          where
+            pick : (is : Bool) → ltb_ℤ start u ≡ is → start <ℤ u
+            pick true is = grind only is
+            pick false is = absurd (
+              let a : u ≤ℤ start = grind only is in let same : start ≡ u = omega (integers, a, from) in
+              first u changes (subst (λ x. in_word x ≡ true) same word) (omega (integers, a)))
+        by_first : (found : Option ℤ) → previous_change zone (start +ℤ pos 1) ≡ found → Leads zone start (from_second zone start)
+        by_first (Some at) is =
+          let result : from_second zone start ≡ Some at = grind only (over, is) in
+          let ((changes, under), _) = subst (IsLast (ChangesAt zone) (start +ℤ pos 1)) is back in
+          let fits = low-word {𝓁} at (subst Fits is (previous-fits zone (start +ℤ pos 1) sound)) in
+          subst (Leads zone start) (sym result) ((changes, omega (integers, lowest, fits)), λ u _ from. omega (integers, from, under))
+        by_first None is =
+          let result : from_second zone start ≡ next_change zone start = grind only (over, is) in
+          let none = subst (IsLast (ChangesAt zone) (start +ℤ pos 1)) is back in
+          subst (Leads zone start) (sym result) (skip (next_change zone start) (zone-next zone start sound usual word) none)
+          where
+            skip : (found : Option ℤ) → IsNext (ChangesAt zone) start found → ((u : ℤ) → ChangesAt zone u → in_word u ≡ true → ¬ (u <ℤ start +ℤ pos 1)) → Leads zone start found
+            skip None none first = λ u changes fits from. none u changes fits (strictly first u changes from)
+            skip (Some at) ((changes, over), least) first = ((changes, omega (integers, over)), λ u other from. least u other (strictly first u other from))
+
+pub first-found : (zone : zone-Zone) (start end : ℤ) → Sound zone → has_usual_rule zone ≡ true → in_word start ≡ true → in_word end ≡ true
+  → IsFirst zone start end (first_in zone start end)
+first-found zone start end sound usual begins ends = leads-first zone start end (from_second zone start) begins ends (from-second zone start sound usual begins)
+
+-- What a page holds once it has every change from its start to the cursor.
+abbrev Has : zone-Zone → (start cursor : ℤ) → List ℤ → Type 0
+Has zone start cursor found = (is_rising found ≡ true) × ((at : ℤ) → (is_in at found ≡ true) ↔ (ChangesAt zone at × ((start ≤ℤ at) × (at <ℤ cursor))))
+
+in-more : (it at : ℤ) (found : List ℤ) → is_in it (found ++ [ at ]) ≡ (is_in it found || eqb_ℤ it at)
+in-more it at [] = grind
+in-more it at (x ∷ rest) = let more = in-more it at rest in grind only more
+
+rising-more : (bound at : ℤ) (found : List ℤ) → rising_after bound found ≡ true → bound <ℤ at → ((x : ℤ) → is_in x found ≡ true → x <ℤ at) → rising_after bound (found ++ [ at ]) ≡ true
+rising-more bound at [] rises less all = grind only less
+rising-more bound at (x ∷ rest) rises less all =
+  let first = all x (let same : eqb_ℤ x x ≡ true = grind in grind only same) in
+  let more = rising-more x at rest (grind only rises) first (λ y is. all y (grind only is)) in grind only (rises, more)
+
+rise-more : (at : ℤ) (found : List ℤ) → is_rising found ≡ true → ((x : ℤ) → is_in x found ≡ true → x <ℤ at) → is_rising (found ++ [ at ]) ≡ true
+rise-more at [] rises all = refl
+rise-more at (x ∷ rest) rises all = rising-more x at rest rises (all x (let same : eqb_ℤ x x ≡ true = grind in grind only same)) (λ y is. all y (grind only is))
+
+-- The rest of a page, from any later cursor.
+abbrev Rest : zone-Zone → (start end : ℤ) → ℕ → Type 0
+Rest zone start end zero = ⊤
+Rest zone start end (suc count) = (cursor : ℤ) (found : List ℤ) → in_word cursor ≡ true → start ≤ℤ cursor → cursor ≤ℤ end → Has zone start cursor found
+  → IsPage zone start end (collect_changes zone cursor end found count)
+
+collect : (zone : zone-Zone) (start cursor end : ℤ) (found : List ℤ) (count : ℕ) → Sound zone → has_usual_rule zone ≡ true
+  → in_word cursor ≡ true → in_word end ≡ true → start ≤ℤ cursor → cursor ≤ℤ end → Has zone start cursor found → Rest zone start end count
+  → IsPage zone start end (collect_changes zone cursor end found count)
+collect zone start cursor end found count sound usual here ends from before (rises, exact) rest = decide count (first_in zone cursor end) refl rest
+  where
+    first : IsFirst zone cursor end (first_in zone cursor end)
+    first = first-found zone cursor end sound usual here ends
+    -- Nothing is left, so the page reaches the end.
+    done : first_in zone cursor end ≡ None → IsPage zone start end (found, None)
+    done none = ((omega (integers, from, before), omega integers), (rises, λ at.
+      (λ is. (let (changes, (a, b)) = (exact at).0 is in (changes, (a, omega (integers, b, before)))),
+       λ (changes, (a, b)). (exact at).1 (changes, (a, under at changes b (ltb_ℤ at cursor) refl)))))
+      where
+        under : (at : ℤ) → ChangesAt zone at → at <ℤ end → (is : Bool) → ltb_ℤ at cursor ≡ is → at <ℤ cursor
+        under at changes less true is = grind only is
+        under at changes less false is = absurd (subst (IsFirst zone cursor end) none first at changes (grind only is) less)
+    decide : (count : ℕ) (next : Option ℤ) → first_in zone cursor end ≡ next → Rest zone start end count → IsPage zone start end (collect_changes zone cursor end found count)
+    decide zero None is _ =
+      let result : collect_changes zone cursor end found zero ≡ (found, None) = grind only is in subst (IsPage zone start end) (sym result) (done is)
+    decide zero (Some at) is _ =
+      let result : collect_changes zone cursor end found zero ≡ (found, Some cursor) = grind only is in
+      subst (IsPage zone start end) (sym result) ((from, before), (rises, exact))
+    decide (suc count) None is _ =
+      let result : collect_changes zone cursor end found (suc count) ≡ (found, None) = grind only is in subst (IsPage zone start end) (sym result) (done is)
+    decide (suc count) (Some at) is more =
+      let result : collect_changes zone cursor end found (suc count) ≡ collect_changes zone (at +ℤ pos 1) end (found ++ [ at ]) count = grind only is in
+      let ((changes, (after, under)), least) = subst (IsFirst zone cursor end) is first in
+      let low = low-word {𝓁} cursor here in let high = high-word {𝓁} end ends in
+      subst (IsPage zone start end) (sym result) (more (at +ℤ pos 1) (found ++ [ at ])
+        (is-word {𝓁} (at +ℤ pos 1) (omega (integers, low, after)) (omega (integers, high, under))) (omega (integers, from, after)) (omega (integers, under))
+        (rise-more at found rises (λ x in_found. (let (_, (_, less)) = (exact x).0 in_found in omega (integers, less, after))), λ u.
+          (λ within. held u changes after (is_in u found) refl (subst (λ it. it ≡ true) (in-more u at found) within),
+           λ (other, (begins, stops)). subst (λ it. it ≡ true) (sym (in-more u at found)) (added u other begins stops least (ltb_ℤ u cursor) refl))))
+      where
+        held : (u : ℤ) → ChangesAt zone at → cursor ≤ℤ at → (is : Bool) → is_in u found ≡ is → (is_in u found || eqb_ℤ u at) ≡ true → ChangesAt zone u × ((start ≤ℤ u) × (u <ℤ at +ℤ pos 1))
+        held u changes after true is _ = let (other, (a, b)) = (exact u).0 is in (other, (a, omega (integers, b, after)))
+        held u changes after false is within = let same : at ≡ u = grind only (is, within) in
+          (subst (ChangesAt zone) same changes, (omega (integers, same, from, after), omega (integers, same)))
+        added : (u : ℤ) → ChangesAt zone u → start ≤ℤ u → u <ℤ at +ℤ pos 1 → ((x : ℤ) → ChangesAt zone x → cursor ≤ℤ x → at ≤ℤ x) → (is : Bool) → ltb_ℤ u cursor ≡ is → (is_in u found || eqb_ℤ u at) ≡ true
+        added u other begins stops least true is = let there = (exact u).1 (other, (begins, grind only is)) in grind only there
+        added u other begins stops least false is = let a = least u other (grind only is) in let same : u ≡ at = omega (integers, a, stops) in grind only same
+
+collects : (zone : zone-Zone) (start end : ℤ) (count : ℕ) → Sound zone → has_usual_rule zone ≡ true → in_word end ≡ true
+  → (cursor : ℤ) (found : List ℤ) → in_word cursor ≡ true → start ≤ℤ cursor → cursor ≤ℤ end → Has zone start cursor found
+  → IsPage zone start end (collect_changes zone cursor end found count)
+collects zone start end zero sound usual ends cursor found here from before has = collect zone start cursor end found zero sound usual here ends from before has tt
+collects zone start end (suc count) sound usual ends cursor found here from before has =
+  collect zone start cursor end found (suc count) sound usual here ends from before has (collects zone start end count sound usual ends)
+
+pub page-whole : (zone : zone-Zone) (start end : ℤ) (limit : ℕ) → Sound zone → has_usual_rule zone ≡ true → in_word start ≡ true → in_word end ≡ true
+  → PageOf zone start end (change_page zone start end limit)
+page-whole zone start end limit sound usual begins ends = decide (eqb limit 0) refl (ltb_ℤ end start) refl
+  where
+    decide : (none : Bool) → eqb limit 0 ≡ none → (reversed : Bool) → ltb_ℤ end start ≡ reversed → PageOf zone start end (change_page zone start end limit)
+    decide true a _ _ = subst (PageOf zone start end) (let result : Err zone-PageError.ZeroLimit ≡ change_page zone start end limit = grind only a in result) tt
+    decide false a true b = subst (PageOf zone start end) (let result : Err zone-PageError.Reversed ≡ change_page zone start end limit = grind only (a, b) in result) tt
+    decide false a false b = subst (PageOf zone start end) (let result : Ok (collect_changes zone start end [] limit) ≡ change_page zone start end limit = grind only (a, b) in result)
+      (collects zone start end limit sound usual ends start [] begins (omega integers) (grind only b) (refl, λ at.
+        (λ never. absurd (let no : ⊥ = grind only never in no), λ (_, (from, less)). absurd (let no : ⊥ = omega (integers, from, less) in no))))

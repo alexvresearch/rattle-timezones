@@ -1,0 +1,97 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Promises {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ
+from Rattle.timezones.crate.needs use zone-impl-Zone-previous_change-returns-then-count-len-clause-complete-goal, zone-impl-Zone-previous_change-returns-else-rule-clause-complete-goal, zone-impl-Zone-previous_change-returns-else-previous_change-clause-complete-goal, zone-impl-Zone-previous_change-returns-then-at-last-clause-complete-goal, zone-impl-Zone-previous_change-returns-clause-complete-goal, zone-impl-Zone-next_change-returns-in-Some-clause-complete-goal, zone-impl-Zone-next_change-returns-clause-complete-goal, zone-impl-Zone-change_page-returns-else-first_in-clause-complete-goal, zone-impl-Zone-change_page-returns-clause-complete-goal, rule-impl-Rule-next_change-returns-clause-complete-goal, rule-impl-Rule-previous_change-returns-clause-complete-goal, rule-impl-Rule-parse-returns-clause-usual-goal, file-impl-Zone-read-returns-clause-usual-goal
+from Rattle.timezones.crate.proofs.Complete use page-whole, zone-last, zone-next
+from Rattle.timezones.crate.proofs.Finds use rule-first, rule-last
+from Rattle.timezones.crate.proofs.Parsed use parsed-usual, read-usual
+from Rattle.timezones.crate.proofs.Switches use is-word
+from Rattle.timezones.specs use change_page, next_change, previous_change, Sound, has_usual_rule, ChangesAt, IsLast, IsNext, PageOf, RuleChanges, in_word, is_ordered
+from Rattle.timezones.types use file-FileError, rule-Rule, zone-Change, zone-Zone
+from RattleGenerated.Prelude use Err, None, Ok, Result, Some, ⊤
+from RattleIntegers.Integer use neg_ℤ, pos, ℤ, ◌≤ℤ◌
+from RattleLanguage.Syntax use i32, i64
+from RattleTyping.Scalars use InRange
+from RattleTyping.Scalars {𝓁} use int_sort
+from native.List use get_elem?
+from std.Bool use true
+from std.Path use refl, subst, sym, ◌≡◌
+
+word-of : (value : ℤ) → InRange (int_sort i64) value → in_word value ≡ true
+word-of value (low, high) = is-word {𝓁} value low high
+
+sound-of : (zone : zone-Zone) → is_ordered zone.changes ≡ true
+  → ((at : ℕ) → (change : zone-Change) → get_elem? zone.changes at ≡ Some change → InRange (int_sort i64) change.at)
+  → ((rule : rule-Rule) → zone.rule ≡ Some rule → InRange (int_sort i32) rule.standard.offset) → Sound zone
+sound-of zone ordered words offsets = (ordered, ((λ at change is. word-of change.at (words at change is)), λ rule is. (offsets rule is).0))
+
+pub zone-impl-Zone-previous_change-returns-then-count-len-clause-complete : zone-impl-Zone-previous_change-returns-then-count-len-clause-complete-goal {𝓁}
+zone-impl-Zone-previous_change-returns-then-count-len-clause-complete known = λ usual.
+  subst (IsLast (ChangesAt known.args.self.now) known.args.utc) (sym (grind auto))
+    (zone-last {𝓁} known.args.self.now known.args.utc (sound-of known.args.self.now known.ranges.self-invariant.ordered (λ at change is. (known.ranges.self-changes-facts.1 at change is).0) (λ rule is. (known.ranges.self-rule-variants.Some rule is).0)) usual (word-of known.args.utc known.ranges.utc))
+
+pub zone-impl-Zone-previous_change-returns-else-rule-clause-complete : zone-impl-Zone-previous_change-returns-else-rule-clause-complete-goal {𝓁}
+zone-impl-Zone-previous_change-returns-else-rule-clause-complete known = λ usual.
+  subst (IsLast (ChangesAt known.args.self.now) known.args.utc) (sym (grind auto))
+    (zone-last {𝓁} known.args.self.now known.args.utc (sound-of known.args.self.now known.ranges.self-invariant.ordered (λ at change is. (known.ranges.self-changes-facts.1 at change is).0) (λ rule is. (known.ranges.self-rule-variants.Some rule is).0)) usual (word-of known.args.utc known.ranges.utc))
+
+pub zone-impl-Zone-previous_change-returns-else-previous_change-clause-complete : zone-impl-Zone-previous_change-returns-else-previous_change-clause-complete-goal {𝓁}
+zone-impl-Zone-previous_change-returns-else-previous_change-clause-complete known = λ usual.
+  subst (IsLast (ChangesAt known.args.self.now) known.args.utc) (sym (grind auto))
+    (zone-last {𝓁} known.args.self.now known.args.utc (sound-of known.args.self.now known.ranges.self-invariant.ordered (λ at change is. (known.ranges.self-changes-facts.1 at change is).0) (λ rule is. (known.ranges.self-rule-variants.Some rule is).0)) usual (word-of known.args.utc known.ranges.utc))
+
+pub zone-impl-Zone-previous_change-returns-then-at-last-clause-complete : zone-impl-Zone-previous_change-returns-then-at-last-clause-complete-goal {𝓁}
+zone-impl-Zone-previous_change-returns-then-at-last-clause-complete known = λ usual.
+  subst (IsLast (ChangesAt known.args.self.now) known.args.utc) (sym (grind auto))
+    (zone-last {𝓁} known.args.self.now known.args.utc (sound-of known.args.self.now known.ranges.self-invariant.ordered (λ at change is. (known.ranges.self-changes-facts.1 at change is).0) (λ rule is. (known.ranges.self-rule-variants.Some rule is).0)) usual (word-of known.args.utc known.ranges.utc))
+
+pub zone-impl-Zone-previous_change-returns-clause-complete : zone-impl-Zone-previous_change-returns-clause-complete-goal {𝓁}
+zone-impl-Zone-previous_change-returns-clause-complete known = λ usual.
+  subst (IsLast (ChangesAt known.args.self.now) known.args.utc) (sym (let is : Some known.in-Some-previous_change.field-0 ≡ previous_change known.args.self.now known.args.utc = grind auto in is))
+    (zone-last {𝓁} known.args.self.now known.args.utc (sound-of known.args.self.now known.ranges.self-invariant.ordered (λ at change is. (known.ranges.self-changes-facts.1 at change is).0) (λ rule is. (known.ranges.self-rule-variants.Some rule is).0)) usual (word-of known.args.utc known.ranges.utc))
+
+pub zone-impl-Zone-next_change-returns-in-Some-clause-complete : zone-impl-Zone-next_change-returns-in-Some-clause-complete-goal {𝓁}
+zone-impl-Zone-next_change-returns-in-Some-clause-complete known usual =
+  let zone = known.args.self.now in
+  let whole = zone-next {𝓁} zone known.args.utc (sound-of zone known.ranges.self-invariant.ordered (λ at change is. (known.ranges.self-changes-facts.1 at change is).0) (λ rule is. (known.ranges.self-rule-variants.Some rule is).0)) usual (word-of known.args.utc known.ranges.utc) in
+  let is : next_change zone known.args.utc ≡ Some known.in-Some.field-0.now.at = grind auto in
+  subst (IsNext (ChangesAt zone) known.args.utc) is whole
+
+pub zone-impl-Zone-next_change-returns-clause-complete : zone-impl-Zone-next_change-returns-clause-complete-goal {𝓁}
+zone-impl-Zone-next_change-returns-clause-complete known = λ usual.
+  subst (IsNext (ChangesAt known.args.self.now) known.args.utc) (sym (let is : known.match-rule.value ≡ next_change known.args.self.now known.args.utc = grind auto in is))
+    (zone-next {𝓁} known.args.self.now known.args.utc (sound-of known.args.self.now known.ranges.self-invariant.ordered (λ at change is. (known.ranges.self-changes-facts.1 at change is).0) (λ rule is. (known.ranges.self-rule-variants.Some rule is).0)) usual (word-of known.args.utc known.ranges.utc))
+
+pub zone-impl-Zone-change_page-returns-else-first_in-clause-complete : zone-impl-Zone-change_page-returns-else-first_in-clause-complete-goal {𝓁}
+zone-impl-Zone-change_page-returns-else-first_in-clause-complete known = λ usual.
+  subst (PageOf known.args.self.now known.args.start known.args.end) (sym (let is : Ok (known.loop-number.found, None) ≡ change_page known.args.self.now known.args.start known.args.end known.args.limit = grind auto in is))
+    (page-whole {𝓁} known.args.self.now known.args.start known.args.end known.args.limit (sound-of known.args.self.now known.ranges.self-invariant.ordered (λ at change is. (known.ranges.self-changes-facts.1 at change is).0) (λ rule is. (known.ranges.self-rule-variants.Some rule is).0)) usual (word-of known.args.start known.ranges.start) (word-of known.args.end known.ranges.end))
+
+pub zone-impl-Zone-change_page-returns-clause-complete : zone-impl-Zone-change_page-returns-clause-complete-goal {𝓁}
+zone-impl-Zone-change_page-returns-clause-complete known = λ usual.
+  subst (PageOf known.args.self.now known.args.start known.args.end) (sym (let is : Ok (known.loop-number.found, known.match-first_in-2.resume) ≡ change_page known.args.self.now known.args.start known.args.end known.args.limit = grind auto in is))
+    (page-whole {𝓁} known.args.self.now known.args.start known.args.end known.args.limit (sound-of known.args.self.now known.ranges.self-invariant.ordered (λ at change is. (known.ranges.self-changes-facts.1 at change is).0) (λ rule is. (known.ranges.self-rule-variants.Some rule is).0)) usual (word-of known.args.start known.ranges.start) (word-of known.args.end known.ranges.end))
+
+pub rule-impl-Rule-next_change-returns-clause-complete : rule-impl-Rule-next_change-returns-clause-complete-goal {𝓁}
+rule-impl-Rule-next_change-returns-clause-complete known = λ usual.
+  subst (IsNext (RuleChanges known.args.self.now) known.args.utc) (sym (grind auto))
+    (rule-first {𝓁} known.args.self.now known.args.utc usual known.ranges.self-standard-offset.0 (word-of known.args.utc known.ranges.utc))
+
+pub rule-impl-Rule-previous_change-returns-clause-complete : rule-impl-Rule-previous_change-returns-clause-complete-goal {𝓁}
+rule-impl-Rule-previous_change-returns-clause-complete known = λ usual.
+  subst (IsLast (RuleChanges known.args.self.now) known.args.utc) (sym (grind auto))
+    (rule-last {𝓁} known.args.self.now known.args.utc usual known.ranges.self-standard-offset.0 (word-of known.args.utc known.ranges.utc))
+
+pub rule-impl-Rule-parse-returns-clause-usual : rule-impl-Rule-parse-returns-clause-usual-goal {𝓁}
+rule-impl-Rule-parse-returns-clause-usual known = parsed-usual {𝓁} known.args.text.now made (grind auto)
+  where
+    made : rule-Rule
+    made = record { standard = known.in_ok-standard.field-0.0; daylight = Some (record { kind = known.in_ok-kind.field-0.0; start = known.in_ok-start.field-0.0; end = known.in_ok-end.field-0.0 }) }
+
+pub file-impl-Zone-read-returns-clause-usual : file-impl-Zone-read-returns-clause-usual-goal {𝓁}
+file-impl-Zone-read-returns-clause-usual known = decide known.block-2.result refl
+  where
+    decide : (found : Result zone-Zone file-FileError) → known.block-2.result ≡ found → elim found [ Err _ ↦ ⊤ | Ok zone ↦ has_usual_rule zone ≡ true ]
+    decide (Err _) _ = tt
+    decide (Ok zone) is = read-usual {𝓁} known.args.bytes.now zone (grind (auto, is))

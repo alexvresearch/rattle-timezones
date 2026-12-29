@@ -1,0 +1,82 @@
+-- What it means to find every change of a zone.
+from Prim.Native.Nat use ℕ
+from Rattle.timezones.specs.Calendar use in_word
+from Rattle.timezones.specs.Rules use is_clock, moment
+from Rattle.timezones.specs.Zones use In, is_rising
+from Rattle.timezones.types use rule-Day, rule-Daylight, rule-Rule, rule-Switch, zone-Change, zone-PageError, zone-Zone
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ⊤
+from RattleIntegers.Integer use leb_ℤ, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from native.Bool use leb
+from native.List use get_elem?
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List
+from std.Logic use ◌↔◌, ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- When a rule changes the clocks
+
+-- The days, times and offsets that the notation of rules can give. The two
+-- offsets may be up to 30000000 seconds apart, which is more than 347 days.
+abbrev pub is_usual_day : rule-Day → Bool
+is_usual_day (rule-Day.Julian day) = leb 1 day && leb day 365
+is_usual_day (rule-Day.Ordinal day) = leb day 365
+is_usual_day (rule-Day.Week month week weekday) = leb 1 month && leb month 12 && leb 1 week && leb week 5 && leb weekday 6
+
+abbrev pub is_usual_switch : rule-Switch → Bool
+is_usual_switch it = is_usual_day it.day && is_clock it.time
+
+abbrev pub is_usual_daylight : ℤ → rule-Daylight → Bool
+is_usual_daylight standard it = is_usual_switch it.start && is_usual_switch it.end
+  && leb_ℤ (it.kind.offset -ℤ standard) (pos 30000000) && leb_ℤ (standard -ℤ it.kind.offset) (pos 30000000)
+
+abbrev pub is_usual : rule-Rule → Bool
+is_usual rule = elim rule.daylight [ None ↦ true | Some it ↦ is_usual_daylight rule.standard.offset it ]
+
+-- Years count from the start of a 400-year cycle, and 1970 began 11644473600
+-- seconds into one. The calendar repeats with every cycle.
+abbrev pub SwitchesAt : ℤ → rule-Daylight → ℤ → Type 0
+SwitchesAt standard it utc = (year : ℕ) × ((cycles : ℤ) ×
+  ((utc +ℤ pos 11644473600 +ℤ cycles *ℤ pos 12622780800 ≡ moment it.start year standard)
+    ⊎ (utc +ℤ pos 11644473600 +ℤ cycles *ℤ pos 12622780800 ≡ moment it.end year it.kind.offset)))
+
+abbrev pub RuleChanges : rule-Rule → ℤ → Type 0
+RuleChanges rule utc = elim rule.daylight as (λ _. Type 0) [ None ↦ ⊥ | Some it ↦ SwitchesAt rule.standard.offset it utc ]
+
+-- ---- When a zone does
+
+abbrev pub IsStored : zone-Zone → ℤ → Type 0
+IsStored zone utc = (at : ℕ) × ((change : zone-Change) × ((get_elem? zone.changes at ≡ Some change) × (change.at ≡ utc)))
+
+-- A stored change, or a switch of the rule after all of those.
+abbrev pub ChangesAt : zone-Zone → ℤ → Type 0
+ChangesAt zone utc = IsStored zone utc ⊎ ((rule : rule-Rule) × ((zone.rule ≡ Some rule) × (RuleChanges rule utc × ((at : ℤ) → IsStored zone at → at <ℤ utc))))
+
+abbrev pub has_usual_rule : zone-Zone → Bool
+has_usual_rule zone = elim zone.rule [ None ↦ true | Some rule ↦ is_usual rule ]
+
+-- ---- What a search finds
+
+-- The last one before a second. Without one, there is none that an i64 can hold.
+abbrev pub IsLast : (ℤ → Type 0) → ℤ → Option ℤ → Type 0
+IsLast Changes utc None = (at : ℤ) → Changes at → in_word at ≡ true → ¬ (at <ℤ utc)
+IsLast Changes utc (Some found) = (Changes found × (found <ℤ utc)) × ((at : ℤ) → Changes at → at <ℤ utc → at ≤ℤ found)
+
+abbrev pub IsNext : (ℤ → Type 0) → ℤ → Option ℤ → Type 0
+IsNext Changes utc None = (at : ℤ) → Changes at → in_word at ≡ true → ¬ (utc <ℤ at)
+IsNext Changes utc (Some found) = (Changes found × (utc <ℤ found)) × ((at : ℤ) → Changes at → utc <ℤ at → found ≤ℤ at)
+
+abbrev pub page_end : ℤ → Option ℤ → ℤ
+page_end end None = end
+page_end _ (Some resume) = resume
+
+-- A page has every change from its start to where the next page starts, once
+-- and in order.
+abbrev pub IsPage : zone-Zone → (start end : ℤ) → List ℤ × Option ℤ → Type 0
+IsPage zone start end page =
+  let stop = page_end end page.1 in
+  ((start ≤ℤ stop) × (stop ≤ℤ end)) × ((is_rising page.0 ≡ true)
+    × ((at : ℤ) → (In at page.0) ↔ (ChangesAt zone at × ((start ≤ℤ at) × (at <ℤ stop)))))
+
+abbrev pub PageOf : zone-Zone → (start end : ℤ) → Result (List ℤ × Option ℤ) zone-PageError → Type 0
+PageOf _ _ _ (Err _) = ⊤
+PageOf zone start end (Ok page) = IsPage zone start end page

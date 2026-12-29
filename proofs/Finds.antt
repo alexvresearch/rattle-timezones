@@ -1,0 +1,198 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Finds {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌≤◌, ◌<◌
+from RattleIntegers.Proofs.Integer use integers
+from Rattle.timezones.crate.proofs.Switches use high-word, is-word, last-covers, last-found, last-from, last-has-end, last-has-start, low-word, next-covers, next-found, next-from, next-has-end, next-has-start, nominal, place-is
+from Rattle.timezones.specs use InYear, Last, Near-last, Near-next, Next, Usual, Window-last, Window-next, best-last, best-next, at_most_3, IsLast, IsNext, RuleChanges, SwitchesAt, in_i64, in_word, is_usual, is_usual_daylight, moment, place, rule_next, rule_previous, standard_year, year_at, year_start
+from Rattle.timezones.types use rule-Daylight, rule-Rule, rule-Switch
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIntegers.Integer use leb_ℤ, neg_ℤ, pos, positive_part, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from native.Bool use leb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The year of a second
+
+at-most : (count : ℕ) → at_most_3 count ≡ count - (count - 3)
+at-most count = by_size (ltb count 3) refl
+  where
+    by_size : (small : Bool) → ltb count 3 ≡ small → cond small count 3 ≡ count - (count - 3)
+    by_size true is = let few : count < 3 = grind only is in omega few
+    by_size false is = let many : 3 ≤ count = grind only is in omega many
+
+year-holds : (day : ℕ) → (year_start (year_at day) ≤ day) × (day < year_start (year_at day + 1))
+year-holds day =
+  let one = at-most (day % 146097 / 36524) in
+  let two = at-most ((day % 146097 - at_most_3 (day % 146097 / 36524) * 36524) % 1461 / 365) in
+  (omega (one, two), omega (one, two))
+
+two-years : (year day : ℕ) → 1000 ≤ day → day < year_start (year + 1) → 2 ≤ year
+two-years year day late ends = omega
+
+in-year : (at : ℕ) (standard : ℤ) → 12622780800 ≤ at → neg_ℤ (pos 2147483648) ≤ℤ standard → InYear (standard_year at standard) at standard
+in-year at standard far low =
+  let seconds = positive_part (pos at +ℤ standard) in
+  let day = seconds / 86400 in
+  let holds = year-holds day in
+  let much : 1000 ≤ day = omega (integers, far, low) in
+  let is : pos seconds ≡ pos at +ℤ standard = omega (integers, far, low) in
+  let starts : year_start (year_at day) * 86400 ≤ seconds = omega (holds.0) in
+  let ends : seconds < year_start (year_at day + 1) * 86400 = omega (holds.1) in
+  (two-years (year_at day) day much holds.1, (omega (integers, is, starts), omega (integers, is, ends)))
+
+place-far : (utc : ℤ) → 12622780800 ≤ place utc
+place-far utc = omega
+
+-- ---- Usual switches
+
+start-usual : (standard : ℤ) (it : rule-Daylight) → is_usual_daylight standard it ≡ true → Usual it.start standard standard
+start-usual standard it is = (grind only is, ((grind only is, grind only is), (omega integers, omega integers)))
+
+end-usual : (standard : ℤ) (it : rule-Daylight) → is_usual_daylight standard it ≡ true → Usual it.end it.kind.offset standard
+end-usual standard it is = (grind only is, ((grind only is, grind only is), (grind only is, grind only is)))
+
+-- ---- From UTC to a place and back
+
+shifted : (utc at u m k c place : ℤ) → place ≡ utc +ℤ pos 11644473600 +ℤ k *ℤ pos 12622780800
+  → u +ℤ pos 11644473600 +ℤ c *ℤ pos 12622780800 ≡ m → u +ℤ (place -ℤ utc) ≡ m +ℤ (k -ℤ c) *ℤ pos 12622780800
+shifted utc at u m k c place is same = omega (integers, is, same)
+
+back : (utc k place found : ℤ) → place ≡ utc +ℤ pos 11644473600 +ℤ k *ℤ pos 12622780800
+  → utc +ℤ (found -ℤ place) +ℤ pos 11644473600 +ℤ k *ℤ pos 12622780800 ≡ found
+back utc k place found is = omega (integers, is)
+
+record-of : (standard : ℤ) (it : rule-Daylight) (utc k found : ℤ) → pos (place utc) ≡ utc +ℤ pos 11644473600 +ℤ k *ℤ pos 12622780800
+  → ((near : ℕ) × ((found ≡ moment it.start near standard) ⊎ (found ≡ moment it.end near it.kind.offset)))
+  → SwitchesAt standard it (utc +ℤ (found -ℤ pos (place utc)))
+record-of standard it utc k found is (near, which) = (near, (k, elim which [
+    inl same ↦ inl (back utc k (pos (place utc)) found is ∙ same)
+  | inr same ↦ inr (back utc k (pos (place utc)) found is ∙ same) ]))
+
+last-seen : (standard : ℤ) (it : rule-Daylight) (utc u : ℤ) → is_usual_daylight standard it ≡ true → neg_ℤ (pos 2147483648) ≤ℤ standard → in_word utc ≡ true
+  → SwitchesAt standard it u → u <ℤ utc
+  → (m : ℤ) × (Window-last standard it (standard_year (place utc) standard) m × ((m <ℤ pos (place utc)) × (u +ℤ (pos (place utc) -ℤ utc) ≤ℤ m)))
+last-seen standard it utc u usual low word (near, (c, which)) less = elim which [
+    inl same ↦ (let one = start-usual standard it usual in
+      let v = shifted utc utc u (moment it.start near standard) k c (pos at) is same in
+      let (found, (close, (under, over))) = last-covers {𝓁} it.start standard standard year at value one holds (nominal {𝓁} it.start standard near (k -ℤ c) value one.0 v) before in
+      (moment it.start found standard, (last-has-start {𝓁} standard it year found close, (under, over))))
+  | inr same ↦ (let one = end-usual standard it usual in
+      let v = shifted utc utc u (moment it.end near it.kind.offset) k c (pos at) is same in
+      let (found, (close, (under, over))) = last-covers {𝓁} it.end it.kind.offset standard year at value one holds (nominal {𝓁} it.end it.kind.offset near (k -ℤ c) value one.0 v) before in
+      (moment it.end found it.kind.offset, (last-has-end {𝓁} standard it year found close, (under, over)))) ]
+  where
+    at : ℕ
+    at = place utc
+    year : ℕ
+    year = standard_year at standard
+    value : ℤ
+    value = u +ℤ (pos at -ℤ utc)
+    k : ℤ
+    k = (place-is {𝓁} utc word).0
+    is : pos at ≡ utc +ℤ pos 11644473600 +ℤ k *ℤ pos 12622780800
+    is = (place-is {𝓁} utc word).1
+    holds : InYear year at standard
+    holds = in-year at standard (place-far utc) low
+    before : value <ℤ pos at
+    before = omega (integers, less)
+
+next-seen : (standard : ℤ) (it : rule-Daylight) (utc u : ℤ) → is_usual_daylight standard it ≡ true → neg_ℤ (pos 2147483648) ≤ℤ standard → in_word utc ≡ true
+  → SwitchesAt standard it u → utc <ℤ u
+  → (m : ℤ) × (Window-next standard it (standard_year (place utc) standard) m × ((pos (place utc) <ℤ m) × (m ≤ℤ u +ℤ (pos (place utc) -ℤ utc))))
+next-seen standard it utc u usual low word (near, (c, which)) more = elim which [
+    inl same ↦ (let one = start-usual standard it usual in
+      let v = shifted utc utc u (moment it.start near standard) k c (pos at) is same in
+      let (found, (close, (under, over))) = next-covers {𝓁} it.start standard standard year at value one holds (nominal {𝓁} it.start standard near (k -ℤ c) value one.0 v) after in
+      (moment it.start found standard, (next-has-start {𝓁} standard it year found close, (under, over))))
+  | inr same ↦ (let one = end-usual standard it usual in
+      let v = shifted utc utc u (moment it.end near it.kind.offset) k c (pos at) is same in
+      let (found, (close, (under, over))) = next-covers {𝓁} it.end it.kind.offset standard year at value one holds (nominal {𝓁} it.end it.kind.offset near (k -ℤ c) value one.0 v) after in
+      (moment it.end found it.kind.offset, (next-has-end {𝓁} standard it year found close, (under, over)))) ]
+  where
+    at : ℕ
+    at = place utc
+    year : ℕ
+    year = standard_year at standard
+    value : ℤ
+    value = u +ℤ (pos at -ℤ utc)
+    k : ℤ
+    k = (place-is {𝓁} utc word).0
+    is : pos at ≡ utc +ℤ pos 11644473600 +ℤ k *ℤ pos 12622780800
+    is = (place-is {𝓁} utc word).1
+    holds : InYear year at standard
+    holds = in-year at standard (place-far utc) low
+    after : pos at <ℤ value
+    after = omega (integers, more)
+
+-- ---- What a rule finds
+
+pub rule-last : (rule : rule-Rule) (utc : ℤ) → is_usual rule ≡ true → neg_ℤ (pos 2147483648) ≤ℤ rule.standard.offset → in_word utc ≡ true
+  → IsLast (RuleChanges rule) utc (rule_previous rule utc)
+rule-last rule utc usual low word = decide rule.daylight refl
+  where
+    standard : ℤ
+    standard = rule.standard.offset
+    at : ℕ
+    at = place utc
+    year : ℕ
+    year = standard_year at standard
+    decide : (found : Option rule-Daylight) → rule.daylight ≡ found → IsLast (RuleChanges rule) utc (rule_previous rule utc)
+    decide None is = subst (λ day. (let it : rule-Rule = record { standard = rule.standard; daylight = day } in IsLast (RuleChanges it) utc (rule_previous it utc))) (sym is) (λ _ never _ _. never)
+    decide (Some it) is = subst (λ day. (let it : rule-Rule = record { standard = rule.standard; daylight = day } in IsLast (RuleChanges it) utc (rule_previous it utc))) (sym is)
+        (best (best-last standard it year (pos at)) (last-found {𝓁} standard it year (pos at)))
+      where
+        fine : is_usual_daylight standard it ≡ true
+        fine = grind only (usual, is)
+        best : (found : Option ℤ) → Last (Window-last standard it year) (pos at) found
+          → IsLast (SwitchesAt standard it) utc (elim found [ None ↦ None | Some found ↦ in_i64 (utc +ℤ (found -ℤ pos at)) ])
+        best None none = λ u changes _ less.
+          let (m, (seen, (under, _))) = last-seen standard it utc u fine low word changes less in none m seen under
+        best (Some found) ((seen, under), most) = fit (in_word (utc +ℤ (found -ℤ pos at))) refl
+          where
+            time : ℤ
+            time = utc +ℤ (found -ℤ pos at)
+            top : (u : ℤ) → SwitchesAt standard it u → u <ℤ utc → u ≤ℤ time
+            top u changes less =
+              let (m, (there, (below, over))) = last-seen standard it utc u fine low word changes less in
+              let high = most m there below in omega (integers, over, high)
+            fit : (fits : Bool) → in_word time ≡ fits → IsLast (SwitchesAt standard it) utc (cond fits (Some time) None)
+            fit true _ = ((record-of standard it utc (place-is {𝓁} utc word).0 found (place-is {𝓁} utc word).1 (last-from {𝓁} standard it year found seen), omega (integers, under)), top)
+            fit false not = λ u changes inside less.
+              let high = top u changes less in let a = low-word {𝓁} u inside in let b = high-word {𝓁} utc word in
+              let fits : in_word time ≡ true = is-word {𝓁} time (omega (integers, high, a)) (omega (integers, under, b)) in absurd (grind only (fits, not))
+
+pub rule-first : (rule : rule-Rule) (utc : ℤ) → is_usual rule ≡ true → neg_ℤ (pos 2147483648) ≤ℤ rule.standard.offset → in_word utc ≡ true
+  → IsNext (RuleChanges rule) utc (rule_next rule utc)
+rule-first rule utc usual low word = decide rule.daylight refl
+  where
+    standard : ℤ
+    standard = rule.standard.offset
+    at : ℕ
+    at = place utc
+    year : ℕ
+    year = standard_year at standard
+    decide : (found : Option rule-Daylight) → rule.daylight ≡ found → IsNext (RuleChanges rule) utc (rule_next rule utc)
+    decide None is = subst (λ day. (let it : rule-Rule = record { standard = rule.standard; daylight = day } in IsNext (RuleChanges it) utc (rule_next it utc))) (sym is) (λ _ never _ _. never)
+    decide (Some it) is = subst (λ day. (let it : rule-Rule = record { standard = rule.standard; daylight = day } in IsNext (RuleChanges it) utc (rule_next it utc))) (sym is)
+        (best (best-next standard it year (pos at)) (next-found {𝓁} standard it year (pos at)))
+      where
+        fine : is_usual_daylight standard it ≡ true
+        fine = grind only (usual, is)
+        best : (found : Option ℤ) → Next (Window-next standard it year) (pos at) found
+          → IsNext (SwitchesAt standard it) utc (elim found [ None ↦ None | Some found ↦ in_i64 (utc +ℤ (found -ℤ pos at)) ])
+        best None none = λ u changes _ more.
+          let (m, (seen, (over, _))) = next-seen standard it utc u fine low word changes more in none m seen over
+        best (Some found) ((seen, over), least) = fit (in_word (utc +ℤ (found -ℤ pos at))) refl
+          where
+            time : ℤ
+            time = utc +ℤ (found -ℤ pos at)
+            bottom : (u : ℤ) → SwitchesAt standard it u → utc <ℤ u → time ≤ℤ u
+            bottom u changes more =
+              let (m, (there, (above, under))) = next-seen standard it utc u fine low word changes more in
+              let high = least m there above in omega (integers, under, high)
+            fit : (fits : Bool) → in_word time ≡ fits → IsNext (SwitchesAt standard it) utc (cond fits (Some time) None)
+            fit true _ = ((record-of standard it utc (place-is {𝓁} utc word).0 found (place-is {𝓁} utc word).1 (next-from {𝓁} standard it year found seen), omega (integers, over)), bottom)
+            fit false not = λ u changes inside more.
+              let high = bottom u changes more in let a = high-word {𝓁} u inside in let b = low-word {𝓁} utc word in
+              let fits : in_word time ≡ true = is-word {𝓁} time (omega (integers, over, b)) (omega (integers, high, a)) in absurd (grind only (fits, not))

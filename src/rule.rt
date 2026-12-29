@@ -194,6 +194,22 @@ fn past_changes(daylight: &Daylight, standard: i32, place: i64, best: Option<i64
     latest_before(place, best, moment(daylight.end, year, daylight.kind.offset))
 }
 
+fn usual_day(day: Day) -> bool
+    ensures { result ≡ specs.is_usual_day day }
+{
+    match day {
+        Day::Julian(day) => 1 <= day && day <= 365,
+        Day::Ordinal(day) => day <= 365,
+        Day::Week { month, week, weekday } => 1 <= month && month <= 12 && 1 <= week && week <= 5 && weekday <= 6,
+    }
+}
+
+fn usual_switch(it: Switch) -> bool
+    ensures { result ≡ specs.is_usual_switch it }
+{
+    usual_day(it.day) && -604800 <= it.time && it.time <= 604800
+}
+
 impl Rule {
     /// The kind of time at a UTC second.
     pub fn kind_at(&self, utc: i64) -> &Kind
@@ -211,9 +227,21 @@ impl Rule {
         }
     }
 
+    /// Whether the dates, times and offsets are ones that `parse` can give. Then
+    /// a search for a change never misses one. The two offsets may be up to
+    /// 30000000 seconds apart.
+    pub fn is_usual(&self) -> bool
+        ensures { result ≡ specs.is_usual self.now }
+    {
+        let Some(it) = &self.daylight else { return true; };
+        let apart = it.kind.offset as i64 - self.standard.offset as i64;
+        usual_switch(it.start) && usual_switch(it.end) && apart <= 30_000_000 && -apart <= 30_000_000
+    }
+
     /// The first change after a UTC second, if there is one that an i64 can hold.
     pub fn next_change(&self, utc: i64) -> Option<i64>
         ensures { result ≡ specs.rule_next self.now utc }
+        ensures complete { specs.is_usual self.now ≡ true → specs.IsNext (specs.RuleChanges self.now) utc result }
     {
         let Some(daylight) = &self.daylight else { return None; };
         let place = place(utc);
@@ -235,6 +263,7 @@ impl Rule {
     /// The last scheduled switch strictly before a UTC second, if it fits.
     pub fn previous_change(&self, utc: i64) -> Option<i64>
         ensures { result ≡ specs.rule_previous self.now utc }
+        ensures complete { specs.is_usual self.now ≡ true → specs.IsLast (specs.RuleChanges self.now) utc result }
     {
         let Some(daylight) = &self.daylight else { return None; };
         let place = place(utc);
@@ -259,6 +288,7 @@ impl Rule {
     /// count west of Greenwich. Daylight saving time needs both of its dates.
     pub fn parse(text: &str) -> Result<Rule, RuleError>
         ensures { result ≡ specs.parse_rule text.now }
+        ensures usual { elim result [ Err _ ↦ ⊤ | Ok rule ↦ specs.is_usual rule ≡ true ] }
     {
         let bytes = text.as_bytes();
         let (standard, at) = zone(bytes, 0, false, None)?;

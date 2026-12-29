@@ -1,0 +1,57 @@
+-- The parts of a search for a rule's switches, which the proofs talk about.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.timezones.specs.Calendar use in_word, year_start
+from Rattle.timezones.specs.Changes use is_usual_day
+from Rattle.timezones.specs.Rules use latest_before, moment, sooner
+from Rattle.timezones.specs.Zones use is_ordered
+from Rattle.timezones.types use rule-Daylight, rule-Rule, rule-Switch, zone-Change, zone-Zone
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIntegers.Integer use neg_ℤ, pos, ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from native.List use get_elem?
+from std.Bool use true
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub None_yet : ℤ → Type 0
+None_yet _ = ⊥
+
+abbrev pub Also : (ℤ → Type 0) → ℤ → ℤ → Type 0
+Also Seen it other = Seen other ⊎ (other ≡ it)
+
+abbrev pub Last : (ℤ → Type 0) → ℤ → Option ℤ → Type 0
+Last Seen place None = (other : ℤ) → Seen other → ¬ (other <ℤ place)
+Last Seen place (Some best) = (Seen best × (best <ℤ place)) × ((other : ℤ) → Seen other → other <ℤ place → other ≤ℤ best)
+
+abbrev pub Next : (ℤ → Type 0) → ℤ → Option ℤ → Type 0
+Next Seen place None = (other : ℤ) → Seen other → ¬ (place <ℤ other)
+Next Seen place (Some best) = (Seen best × (place <ℤ best)) × ((other : ℤ) → Seen other → place <ℤ other → best ≤ℤ other)
+
+abbrev pub Usual : rule-Switch → ℤ → ℤ → Type 0
+Usual it offset standard = (is_usual_day it.day ≡ true) × (((neg_ℤ (pos 604800) ≤ℤ it.time) × (it.time ≤ℤ pos 604800)) × ((offset -ℤ standard ≤ℤ pos 30000000) × (standard -ℤ offset ≤ℤ pos 30000000)))
+
+-- The place is in this year on a clock that shows standard time.
+abbrev pub InYear : ℕ → ℕ → ℤ → Type 0
+InYear year place standard = (2 ≤ year) × ((pos (year_start year * 86400) ≤ℤ pos place +ℤ standard) × (pos place +ℤ standard <ℤ pos (year_start (year + 1) * 86400)))
+
+abbrev pub Near-last : ℕ → ℕ → Type 0
+Near-last year near = (near ≡ year - 2) ⊎ ((near ≡ year - 1) ⊎ ((near ≡ year) ⊎ (near ≡ year + 1)))
+
+abbrev pub Window-last : ℤ → rule-Daylight → ℕ → ℤ → Type 0
+Window-last standard it year = (Also (Also (Also (Also (Also (Also (Also (Also None_yet (moment it.start (year - 2) standard)) (moment it.end (year - 2) it.kind.offset)) (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset)) (moment it.start (year + 1) standard)) (moment it.end (year + 1) it.kind.offset))
+
+abbrev pub best-last : ℤ → rule-Daylight → ℕ → ℤ → Option ℤ
+best-last standard it year place = (latest_before place (latest_before place (latest_before place (latest_before place (latest_before place (latest_before place (latest_before place (latest_before place None (moment it.start (year - 2) standard)) (moment it.end (year - 2) it.kind.offset)) (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset)) (moment it.start (year + 1) standard)) (moment it.end (year + 1) it.kind.offset))
+
+abbrev pub Near-next : ℕ → ℕ → Type 0
+Near-next year near = (near ≡ year - 1) ⊎ ((near ≡ year) ⊎ ((near ≡ year + 1) ⊎ (near ≡ year + 2)))
+
+abbrev pub Window-next : ℤ → rule-Daylight → ℕ → ℤ → Type 0
+Window-next standard it year = (Also (Also (Also (Also (Also (Also (Also (Also None_yet (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset)) (moment it.start (year + 1) standard)) (moment it.end (year + 1) it.kind.offset)) (moment it.start (year + 2) standard)) (moment it.end (year + 2) it.kind.offset))
+
+abbrev pub best-next : ℤ → rule-Daylight → ℕ → ℤ → Option ℤ
+best-next standard it year place = (sooner place (sooner place (sooner place (sooner place (sooner place (sooner place (sooner place (sooner place None (moment it.start (year - 1) standard)) (moment it.end (year - 1) it.kind.offset)) (moment it.start (year) standard)) (moment it.end (year) it.kind.offset)) (moment it.start (year + 1) standard)) (moment it.end (year + 1) it.kind.offset)) (moment it.start (year + 2) standard)) (moment it.end (year + 2) it.kind.offset))
+
+-- What the numbers of a zone satisfy, because they are held in an i64 and an i32.
+abbrev pub Sound : zone-Zone → Type 0
+Sound zone = (is_ordered zone.changes ≡ true) × (((at : ℕ) → (change : zone-Change) → get_elem? zone.changes at ≡ Some change → in_word change.at ≡ true)
+  × ((rule : rule-Rule) → zone.rule ≡ Some rule → neg_ℤ (pos 2147483648) ≤ℤ rule.standard.offset))

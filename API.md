@@ -147,6 +147,7 @@ No partial vector is returned.
 | `to_utc(local, choice)` | The UTC second of a clock's reading. |
 | `instants(local)` | Every UTC second of a clock's reading, from first to last. |
 | `next_change(utc)` | The first change after a UTC second. It may only change the abbreviation. |
+| `has_usual_rule()` | Whether the rule after the last change, if there is one, passes `Rule::is_usual`. It does for every zone from a file or a name. |
 | `changes()`, `rule()`, `offsets()` | The parts of the zone, and every offset that it can have. |
 | `zone_names()` | The name of every built-in zone. |
 | `release()` | The release of the IANA database, such as `2026f`. |
@@ -208,8 +209,9 @@ A zone uses its rule only from the final stored change onward, or throughout
 if the table is empty. For a recurring rule, the search takes the latest
 eligible start or end from two years before the query's standard year
 through one year after it. This covers switches in parsed rules that spill
-across New Year. Manually built rules with fields outside the parser's ranges
-use the same four years and can miss more distant dates.
+across New Year. The search is proved to miss no change if
+[`has_usual_rule()`](#zone) holds. A rule made by hand with fields that no
+text can give uses the same four years and can miss more distant dates.
 
 ### Change reports (unreleased on `main`)
 
@@ -222,7 +224,9 @@ Otherwise it is the second after the last result. Use it as the next
 
 A zero limit gives `PageError::ZeroLimit` first. With a positive limit,
 reversed bounds give `PageError::Reversed` and equal bounds give an empty
-report. The search follows `next_change` from just before the start. At
+report. If `has_usual_rule()` holds, a page is proved to have every change
+from its start to where the next page starts, so pages in a row have each
+change of the interval once. The search follows `next_change` from just before the start. At
 `i64::MIN` it first checks for an event at that second.
 
 On `main`, forward searches include the previous standard year through
@@ -282,6 +286,7 @@ saving time, and `name` is the abbreviation, such as `CEST`.
 | --- | --- |
 | `Rule::parse(text)` | A rule such as `EST5EDT,M3.2.0,M11.1.0`. A `RuleError` has the byte where the problem is. |
 | `kind_at(utc)`, `next_change(utc)` | As for a zone. |
+| `is_usual()` | Whether the dates, times and offsets are ones that `parse` can give. Then searches for changes miss none. The two offsets may be up to 30000000 seconds apart. |
 | `standard`, `daylight` | Public fields: a `Kind`, and maybe a `Daylight` with its `kind`, `start` and `end`. |
 
 `start` and `end` are each a `Switch` with a `day` and a `time` in seconds after

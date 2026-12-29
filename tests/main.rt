@@ -262,6 +262,50 @@ fn change_pages() {
     assert_eq!(zone.change_page(spring, autumn, 1), Ok((vec![spring], None)));
 }
 
+/// Every second of three days, to compare each search with a plain look at all of them.
+fn no_change_missed() {
+    let rules = ["AAA0BBB,J365/25,J365/27", "AAA0BBB,0/-2,200", "AAA0BBB,J1/0,J1/2", "AAA-5BBB-3,365/20,0/1"];
+    let from = seconds("2025-12-31T00:00:00");
+    for text in rules {
+        let rule = Rule::parse(text).unwrap();
+        assert!(rule.is_usual());
+        let zone = Zone::new(vec![kind(0, "OLD")], vec![Change { at: from + 90_000, kind: 0 }], Some(rule)).unwrap();
+        assert!(zone.has_usual_rule());
+        let (whole, done) = zone.change_page(from, from + 259_200, 100).unwrap();
+        assert_eq!(done, None);
+        let mut paged = Vec::new();
+        let mut cursor = Some(from);
+        while let Some(start) = cursor {
+            let (page, next) = zone.change_page(start, from + 259_200, 1).unwrap();
+            for at in &page { paged.push(*at); }
+            cursor = next;
+        }
+        assert_eq!(paged, whole);
+        let mut last = zone.previous_change(from);
+        for second in from..from + 259_200 {
+            let here = whole.contains(&second);
+            assert_eq!(zone.previous_change(second), last);
+            // Clocks can only differ from one second to the next at a change.
+            if !here { assert_eq!(zone.kind_at(second), zone.kind_at(second - 1)); }
+            if here { last = Some(second); }
+        }
+    }
+    assert!(Zone::fixed(3600, "CET").has_usual_rule());
+    assert!(Zone::named("Europe/Paris").unwrap().has_usual_rule());
+    // Rules made by hand can have dates or offsets that no text gives.
+    let mut odd = Rule::parse("EST5EDT,M3.2.0,M11.1.0").unwrap();
+    let mut wide = odd.clone();
+    if let Some(summer) = &mut odd.daylight { summer.start.day = timezones::Day::Week { month: 13, week: 1, weekday: 0 }; }
+    assert!(!odd.is_usual());
+    if let Some(summer) = &mut wide.daylight { summer.kind.offset = i32::MAX; }
+    assert!(!wide.is_usual());
+    if let Some(summer) = &mut wide.daylight { summer.kind.offset = 29_982_000; }
+    assert!(wide.is_usual());
+    if let Some(summer) = &mut wide.daylight { summer.kind.offset = 29_982_001; }
+    assert!(!wide.is_usual());
+    assert!(!Zone::from_rule(odd).has_usual_rule());
+}
+
 fn zones() {
     // Two consecutive rollbacks can give one reading three UTC instants.
     let overlap = Zone::new(
@@ -934,6 +978,7 @@ fn main() {
     rules();
     history();
     change_pages();
+    no_change_missed();
     zones();
     names();
     files();

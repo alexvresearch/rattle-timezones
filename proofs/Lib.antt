@@ -2,6 +2,11 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub mod Bytes
 pub mod Catalog
+pub mod Switches
+pub mod Finds
+pub mod Complete
+pub mod Parsed
+pub mod Promises
 pub mod Zones
 from Rattle.timezones.crate.needs use names-impl-Instant-to_zoned_text-returns-goal, names-impl-Instant-to_zoned_seconds-returns-goal, names-render_stamp-returns-clause-format-goal, names-impl-Zone-named-returns-goal, names-impl-ZoneCatalog-bundled-returns-goal, names-impl-ZonedStamp-parse-returns-goal, names-impl-ZonedStamp-parse_seconds-returns-goal, text-impl-LocalTime-to_text-returns-clause-format-goal
 from Rattle.core.specs.Lemmas.Auto use auto

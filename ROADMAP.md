@@ -48,12 +48,14 @@ adds months and years and counts the days between dates.
 stored changes and recurring rules backward from a UTC second.
 [Change reports](API.md#change-reports-unreleased-on-main) follow
 `next_change` forward in pages within a UTC interval. Both searches
-include December switches that occur in January. [Recurring rules](API.md#rule)
+include December switches that occur in January, and are proved to miss no
+change of a zone from a file or a name. [Recurring rules](API.md#rule)
 also apply switches across New Year when selecting the offset and abbreviation.
 
 ## Next
 
-1. A zone for timestamp columns in [DataFrame](https://github.com/alexvresearch/rattle-dataframe).
+1. Database updates that anyone can build again and compare byte for byte.
+2. A table of the versions that work together, with a program for each.
 
 ## Updates of the database
 
