@@ -12,6 +12,8 @@ into it. To use your own build of the compiler instead, set
 | `./run test` | Known answers and errors |
 | `./run prove` | The proofs of the whole library |
 | `./run check` | Tests, examples and proofs |
+| `python3 tools/database.py check` | [data.rt](src/data.rt) is the file in the [record](tools/database.txt) |
+| `python3 tools/database.py check tzdata.zi` | Building the tables twice from the IANA source gives those bytes. It needs `zic` and no network |
 | `python3 tools/against_python.py` | Every built-in zone against Python's `zoneinfo`. It needs the same release in `/usr/share/zoneinfo` |
 | `./run benches/speed.rt` | [Times of six tasks](benches/README.md) |
 
@@ -25,7 +27,17 @@ prints a note about it. Check the exit status of `./run prove` for the library.
 3. Update the [API reference](API.md) and the [changelog](CHANGELOG.md).
 
 The code is plain Rattle. No file uses the Rust dialect. Don't edit
-[data.rt](src/data.rt), which [embed.py](tools/embed.py) writes.
+[data.rt](src/data.rt), which [database.py](tools/database.py) writes.
+
+### A new release of the database
+
+1. Get `tzdata.zi` in the rearguard form. Many systems have it in `/usr/share/zoneinfo`.
+2. Run `python3 tools/database.py update tzdata.zi`. It builds the tables twice,
+   compares the bytes, lists the names that came or went, and writes the
+   [record](tools/database.txt) with the SHA-256 of the source and of the tables.
+3. Run `./run check`. It proves the contracts of the new tables, such as that
+   every name is unique and finds its own entry.
+4. Put the release in the [changelog](CHANGELOG.md).
 
 ## Proof coverage
 

@@ -54,11 +54,10 @@ also apply switches across New Year when selecting the offset and abbreviation.
 
 ## Next
 
-1. Database updates that anyone can build again and compare byte for byte.
-2. A table of the versions that work together, with a program for each.
+1. A table of the versions that work together, with a program for each.
 
 ## Updates of the database
 
 IANA publishes a few releases each year, and new versions of this library take
 them in. To use a newer release yourself, run
-`python3 tools/embed.py FOLDER RELEASE > src/data.rt` with a folder of TZif files.
+`python3 tools/database.py update tzdata.zi` with the source of that release.

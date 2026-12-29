@@ -33,7 +33,8 @@ For example, in `Europe/Dublin` the bundled data marks summer as daylight
 time. The main IANA form uses negative daylight saving in winter.
 The [Python comparison](tools/against_python.py) checks offsets, abbreviations
 and conversions in both directions. All 372,080 checks agree. It does
-not compare the daylight flag. See [how to rebuild the data](tools/embed.py).
+not compare the daylight flag. The tables can be [built again](CONTRIBUTING.md#a-new-release-of-the-database)
+from the IANA source, with the same bytes.
 
 ## Quick start
 

@@ -2,6 +2,10 @@
 
 ## Unreleased on `main`
 
+- [database.py](tools/database.py) builds the zone tables from the IANA
+  source, twice, and compares the bytes. A [record](tools/database.txt) has
+  the SHA-256 of the source and of the tables. The tables didn't change.
+
 - `next_change`, `previous_change` and `change_page` are proved to miss no
   change, for every zone read from a file or found by name and every rule
   that `Rule::parse` gives. `Rule::is_usual` and `Zone::has_usual_rule`

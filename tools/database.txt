@@ -1,0 +1,8 @@
+release: 2026f
+form: rearguard
+source sha256: d1ff834c282ae649b0811a397d2996bedae453c009f55db88d9cdcef82bfccfa
+compiler: zic (tzcode) 2022g
+flags: -b fat
+names: 597
+files: 344
+output sha256: c387007f562caf1993c68ef6f2d76ede2f4896afd2bb3e59673d40db5f7af6bf
