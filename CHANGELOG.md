@@ -4,6 +4,9 @@
 
 The tests and examples of 0.1.1 build and pass unchanged.
 
+- The [README](README.md) lists the zones whose `daylight` flag differs from the main
+  IANA form, and a test compares both forms.
+
 - A [standalone example](docs/sales.md) compares a local sales report
   byte for byte with the SQL version.
 

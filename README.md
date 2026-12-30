@@ -30,7 +30,12 @@ it and no other, for any zone and any reading.
 The built-in zones use IANA 2026f in rearguard form, compiled with
 `zic -b fat`. That choice affects the `daylight` flag in some zones.
 For example, in `Europe/Dublin` the bundled data marks summer as daylight
-time. The main IANA form uses negative daylight saving in winter.
+time. The main IANA form marks winter instead, since Irish law calls summer
+time the standard. `Africa/Casablanca` and `Africa/El_Aaiun` differ the same way,
+and so do some past years of `Africa/Windhoek`, `Europe/Prague` and
+`Europe/Bratislava`. If you need the main form's flags, read its TZif files with
+[`Zone::read`](API.md#zone). [This test](tests/forms.rt) checks that both forms
+give the same offsets and abbreviations in Dublin, Windhoek and Casablanca.
 The [Python comparison](tools/against_python.py) checks offsets, abbreviations
 and conversions in both directions. All 372,080 checks agree. It does
 not compare the daylight flag. The tables can be [built again](CONTRIBUTING.md#a-new-release-of-the-database)
