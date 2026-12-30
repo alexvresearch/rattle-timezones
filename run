@@ -13,7 +13,7 @@ compile() {
             mode=$2
             set -- build --unproved --crate-name app --output "$PWD/app" \
                 --library-crates core,os,access,heap,global,alloc,std
-            if [ "$mode" = build-workload ]; then set -- "$@" -O3; fi
+            if [ "$mode" = build-workload ] || [ "$mode" = test-optimized ]; then set -- "$@" -O3; fi
             for dep in core os access heap global alloc std; do
                 set -- "$@" "$dep=$RATTLE_HOME/lib/std/$dep/$dep.rti"
             done
@@ -26,7 +26,7 @@ compile() {
 case "${1-example}" in
     build-workload) compile benches/workload.rt build-workload ;;
     example) compile examples/quickstart.rt ;;
-    test) for file in tests/*.rt; do compile "$file"; done ;;
+    test|test-optimized) for file in tests/*.rt; do compile "$file" "$1"; done ;;
     prove)
         if [ -n "${RATTLE_SOURCE-}" ]; then
             prove_from_source //:timezones
@@ -44,5 +44,5 @@ case "${1-example}" in
         ;;
     check) ./run test; for file in examples/*.rt; do ./run "$file"; done; exec ./run prove ;;
     *.rt) compile "$1" ;;
-    *) echo "usage: ./run [example|test|prove|check|build-workload|examples/file.rt]" >&2; exit 2 ;;
+    *) echo "usage: ./run [example|test|test-optimized|prove|check|build-workload|examples/file.rt]" >&2; exit 2 ;;
 esac
