@@ -26,6 +26,9 @@ check the offset and preserve aliases at whole or fractional seconds.
 [Nullable batches](API.md#nullable-batches) reuse a zone and return either
 aligned results or the first failing row.
 
+The [Query example](docs/query.md) converts UTC seconds into local dates
+for grouping. The adapter accepts dates in years 1 through 9999.
+
 [Schedule comparison](API.md#schedule-comparison-unreleased-on-main)
 reports changed candidates and selections when replaying local appointments
 against two supplied zone snapshots.

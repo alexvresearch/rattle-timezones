@@ -4,6 +4,9 @@
 
 The tests and examples of 0.1.1 build and pass unchanged.
 
+- A [sales report](docs/query.md) groups orders by local date with Query.
+  The optional adapter preserves nulls and reports the first failed row.
+
 - [database.py](tools/database.py) builds the zone tables from the IANA
   source, twice, and compares the bytes. A [record](tools/database.txt) has
   the SHA-256 of the source and of the tables. The tables didn't change.

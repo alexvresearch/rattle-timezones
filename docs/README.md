@@ -2,6 +2,8 @@
 
 [Installation](install.md) · [API reference](../API.md) · [Roadmap](../ROADMAP.md)
 
+[Group sales by local date with Query](query.md) across a clock change.
+
 ## Two kinds of seconds
 
 A **UTC second** is one moment everywhere. Store and compare these. A **local

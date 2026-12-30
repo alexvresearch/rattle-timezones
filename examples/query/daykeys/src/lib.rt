@@ -1,0 +1,74 @@
+//! Nullable SQL dates for one caller-selected zone. All timestamps are seconds.
+#![targets("x86_64-linux")]
+#![total]
+
+use query::Column;
+use timezones::{BatchError, Choice, LocalError, Zone};
+
+ghost { from std.List use [] };
+ghost { from std.Path use ◌≡◌ };
+
+// Count negative seconds back from the second before the epoch. This
+// floors rather than truncates and never negates i64::MIN.
+fn epoch_day(local: i64) -> i64
+    ensures { result ≡ specs.epoch_day local }
+    ensures contains { specs.Contains local result }
+{
+    if local >= 0 { return (local as u64 / 86400) as i64; }
+    let back = (-1 - local) as u64;
+    -1 - (back / 86400) as i64
+}
+
+/// Local days since 1970-01-01. Reject overflow and SQL dates outside years 1..=9999.
+pub fn day(zone: &Zone, utc: i64) -> Result<i64, LocalError>
+    ensures { result ≡ specs.day_key zone.now utc }
+{
+    let Some(local) = zone.to_local(utc) else { return Err(LocalError::Range); };
+    let key = epoch_day(local);
+    if key < -719162 || key > 2932896 { return Err(LocalError::Range); }
+    Ok(key)
+}
+
+/// Preserve order and nulls. Errors identify the first failing row, counting from zero.
+pub fn days(zone: &Zone, utc: &[Option<i64>]) -> Result<Vec<Option<i64>>, BatchError>
+    ensures { result ≡ specs.convert (specs.day_key zone.now) [] utc.now }
+{
+    let mut output = Vec::with_capacity(utc.len());
+    for cell in utc {
+        match cell {
+            None => output.push(None),
+            Some(second) => match day(zone, *second) {
+                Ok(key) => output.push(Some(key)),
+                Err(error) => return Err(BatchError { row: output.len(), error }),
+            },
+        }
+    }
+    Ok(output)
+}
+
+/// Build Query's Date column named local_day from exactly the checked keys.
+pub fn column(zone: &Zone, utc: &[Option<i64>]) -> Result<Column, BatchError>
+    ensures { result ≡ specs.as_column (specs.convert (specs.day_key zone.now) [] utc.now) }
+{
+    match days(zone, utc) {
+        Ok(keys) => Ok(Column::dates("local_day", keys)),
+        Err(error) => Err(error),
+    }
+}
+
+/// Convert local clock seconds to UTC seconds with the same gap/fold policy on every row.
+pub fn resolve(zone: &Zone, local: &[Option<i64>], choice: Choice) -> Result<Vec<Option<i64>>, BatchError>
+    ensures { result ≡ specs.convert (specs.resolve_key zone.now choice) [] local.now }
+{
+    let mut output = Vec::with_capacity(local.len());
+    for cell in local {
+        match cell {
+            None => output.push(None),
+            Some(second) => match zone.to_utc(*second, choice) {
+                Ok(utc) => output.push(Some(utc)),
+                Err(error) => return Err(BatchError { row: output.len(), error }),
+            },
+        }
+    }
+    Ok(output)
+}

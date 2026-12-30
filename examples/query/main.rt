@@ -1,0 +1,94 @@
+//! Report sales by New York calendar date. Inputs are UTC seconds.
+//! Resolve wall-clock readings before grouping to keep both fold instants.
+use daykeys::{column, day, days, resolve};
+use query::{Column, Statement, Table};
+use timezones::{BatchError, Choice, LocalError, Zone, release};
+
+fn check_reading(zone: &Zone, reading: i64, reason: LocalError, early: i64, late: i64) {
+    // A null still counts toward the zero-based error position.
+    let local = [Some(0), None, Some(reading), Some(reading)];
+    assert_eq!(zone.to_utc(reading, Choice::Only), Err(reason));
+    assert_eq!(resolve(zone, &local, Choice::Only), Err(BatchError { row: 2, error: reason }));
+    for (choice, expected) in [(Choice::Earliest, early), (Choice::Latest, late)] {
+        let instant = zone.to_utc(reading, choice).unwrap();
+        assert_eq!(instant, expected);
+        let batch = resolve(zone, &local, choice).unwrap();
+        assert_eq!(batch, vec![Some(18000), None, Some(instant), Some(instant)]);
+    }
+}
+
+fn check_range(zone: &Zone) {
+    // The first second of year 10000 in New York fits i64, but not a Query date.
+    let first_bad = 253402318800i64;
+    assert_eq!(day(zone, first_bad - 1), Ok(2932896));
+    assert_eq!(day(zone, first_bad), Err(LocalError::Range));
+    let input = [None, Some(first_bad - 1), Some(first_bad), Some(first_bad)];
+    let failure = BatchError { row: 2, error: LocalError::Range };
+    assert_eq!(days(zone, &input), Err(failure));
+    assert_eq!(column(zone, &input), Err(failure));
+}
+
+fn main() {
+    assert_eq!(release(), "2026f");
+    let zone = Zone::named("America/New_York").unwrap();
+    // March 8 at 02:30 never occurred. November 1 at 01:30 occurred twice.
+    check_reading(&zone, 1772937000, LocalError::Skipped, 1772955000, 1772951400);
+    check_reading(&zone, 1793496600, LocalError::Repeated, 1793511000, 1793514600);
+    check_range(&zone);
+
+    let utc = [
+        Some(-1), None, Some(17999), Some(18000),
+        // Local midnight and the jump from 01:59:59 to 03:00:00.
+        Some(1772945999), Some(1772946000), Some(1772953199), Some(1772953200),
+        // Receive the later 01:30 first. End with both sides of midnight.
+        Some(1793514600), Some(1793511000), Some(1793595599), Some(1793595600),
+    ];
+    let mut scalar = Vec::new();
+    for item in &utc {
+        scalar.push(match item {
+            Some(second) => Some(day(&zone, *second).unwrap()),
+            None => None,
+        });
+    }
+    assert_eq!(scalar, vec![
+        Some(-1), None, Some(-1), Some(0),
+        Some(20519), Some(20520), Some(20520), Some(20520),
+        Some(20758), Some(20758), Some(20758), Some(20759),
+    ]);
+    assert_eq!(days(&zone, &utc).unwrap(), scalar);
+    let dates = column(&zone, &utc).unwrap();
+    assert_eq!(dates, Column::dates("local_day", scalar));
+
+    let sales = Table::new("sales", vec![
+        dates,
+        Column::ints("cents", vec![
+            Some(110), Some(900), Some(90), Some(25),
+            Some(70), Some(100), Some(200), Some(300),
+            Some(350), Some(250), None, Some(70),
+        ]),
+    ]);
+    let statement = Statement::parse(
+        "SELECT local_day, COUNT(*) AS orders, SUM(cents) AS cents
+         FROM sales GROUP BY local_day ORDER BY local_day NULLS LAST"
+    ).unwrap();
+    let report = statement.run(&[sales], &[], 100).unwrap();
+    // COUNT(*) includes the missing amount. SUM ignores it. Equal totals
+    // on the two transition days still belong to separate dates.
+    let expected = [
+        "1969-12-31  2  200",
+        "1970-01-01  1  25",
+        "2026-03-07  1  70",
+        "2026-03-08  3  600",
+        "2026-11-01  3  600",
+        "2026-11-02  1  70",
+        "NULL  1  900",
+    ];
+    assert_eq!(report.len(), expected.len());
+    println!("America/New_York sales");
+    println!("local_day  orders  cents");
+    for i in 0..report.len() {
+        let line = report.line(i);
+        assert_eq!(line.as_str(), expected[i]);
+        println!("{line}");
+    }
+}

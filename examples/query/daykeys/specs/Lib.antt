@@ -1,0 +1,43 @@
+from Prim.Native.Nat use ◌/◌
+from Rattle.query.specs use date_column, is_day
+from Rattle.query.types use Column-Type
+from Rattle.timezones.specs use in_i64, offset_at, to_utc
+from Rattle.timezones.types use batch-BatchError, zone-Choice, zone-LocalError, zone-Zone
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIntegers.Integer use ℤ, leb_ℤ, neg_ℤ, pos, positive_part, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌≤ℤ◌, ◌<ℤ◌
+from native.List use length
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- The half-open interval also specifies the boundary for negative seconds.
+abbrev pub Contains : ℤ → ℤ → Type 0
+Contains local key = (key *ℤ pos 86400 ≤ℤ local) × (local <ℤ (key +ℤ pos 1) *ℤ pos 86400)
+
+abbrev pub epoch_day : ℤ → ℤ
+epoch_day local = cond (leb_ℤ (pos 0) local) (pos (positive_part local / 86400))
+  (neg_ℤ (pos 1) -ℤ pos (positive_part (neg_ℤ (pos 1) -ℤ local) / 86400))
+
+-- Zone.to_local's checked sum followed by Query's actual Date predicate.
+abbrev pub day_key : zone-Zone → ℤ → Result ℤ zone-LocalError
+day_key zone utc = elim (in_i64 (utc +ℤ offset_at zone utc)) [
+    None ↦ Err zone-LocalError.Range
+  | Some local ↦ let key = epoch_day local in cond (is_day key) (Ok key) (Err zone-LocalError.Range) ]
+
+abbrev pub resolve_key : zone-Zone → zone-Choice → ℤ → Result ℤ zone-LocalError
+resolve_key zone choice local = to_utc zone local choice
+
+-- The only operations are a null copy or a scalar call. On rejection
+-- the length of the accepted prefix counts all earlier positions.
+abbrev pub convert : (ℤ → Result ℤ zone-LocalError) → List (Option ℤ) → List (Option ℤ)
+  → Result (List (Option ℤ)) batch-BatchError
+convert _ output [] = Ok output
+convert scalar output (None ∷ rest) = convert scalar (output ++ [ None ]) rest
+convert scalar output (Some second ∷ rest) = elim (scalar second) [
+    Err error ↦ Err (record { row = length output; error = error })
+  | Ok key ↦ convert scalar (output ++ [ Some key ]) rest ]
+
+-- Literal UTF-8 bytes of local_day. date_column specifies name, kind,
+-- cell order and Date/Null tagging for Column::dates.
+abbrev pub as_column : Result (List (Option ℤ)) batch-BatchError → Result Column-Type batch-BatchError
+as_column (Err error) = Err error
+as_column (Ok keys) = Ok (date_column [ 108, 111, 99, 97, 108, 95, 100, 97, 121 ] keys)
