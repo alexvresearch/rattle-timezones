@@ -4,6 +4,9 @@
 
 The tests and examples of 0.1.1 build and pass unchanged.
 
+- A [standalone example](docs/sales.md) compares a local sales report
+  byte for byte with the SQL version.
+
 - A [sales report](docs/query.md) groups orders by local date with Query.
   The optional adapter preserves nulls and reports the first failed row.
 

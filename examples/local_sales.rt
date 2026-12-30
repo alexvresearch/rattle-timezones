@@ -1,0 +1,63 @@
+//! Group twelve sales by New York date with Time Zones and the standard library.
+use std::collections::BTreeMap;
+use timezones::{DatePattern, DateTime, Instant, Zone};
+
+#[derive(Drop)]
+struct Totals {
+    orders: usize,
+    cents: Option<i64>,
+}
+
+fn main() {
+    let zone = Zone::named("America/New_York").unwrap();
+    // UTC seconds and cents. The second November 01:30 arrives before the first.
+    let orders = [
+        (Some(-1), Some(110)), (None, Some(900)),
+        (Some(17999), Some(90)), (Some(18000), Some(25)),
+        (Some(1772945999), Some(70)), (Some(1772946000), Some(100)),
+        (Some(1772953199), Some(200)), (Some(1772953200), Some(300)),
+        (Some(1793514600), Some(350)), (Some(1793511000), Some(250)),
+        (Some(1793595599), None), (Some(1793595600), Some(70)),
+    ];
+    let mut utc = Vec::new();
+    for order in &orders {
+        utc.push(match order.0 {
+            Some(second) => Some(Instant::new(second, 0).unwrap()),
+            None => None,
+        });
+    }
+    let local = zone.to_local_batch(&utc).unwrap();
+    let date = DatePattern::compile("%Y-%m-%d").unwrap();
+    let mut days: BTreeMap<String, Totals> = BTreeMap::new();
+    for row in 0..local.len() {
+        // ISO dates sort chronologically here. The missing date sorts last.
+        let key = match local[row] {
+            Some(time) => {
+                let wall = DateTime::at(time.parts().0);
+                // DatePattern checks that a date parses back to midnight.
+                let day = DateTime::new(wall.year, wall.month, wall.day, 0, 0, 0).unwrap();
+                date.format(day).unwrap()
+            },
+            None => String::from("NULL"),
+        };
+        let amount = orders[row].1;
+        if let Some(total) = days.get_mut(&key) {
+            total.orders += 1;
+            // Count every order, but leave a day with no known amounts unsummed.
+            if let Some(cents) = amount {
+                total.cents = Some(total.cents.unwrap_or(0) + cents);
+            }
+        } else {
+            days.insert(key, Totals { orders: 1, cents: amount });
+        }
+    }
+
+    println!("America/New_York sales");
+    println!("local_day  orders  cents");
+    for (day, total) in days {
+        match total.cents {
+            Some(cents) => println!("{}  {}  {}", day, total.orders, cents),
+            None => println!("{}  {}  NULL", day, total.orders),
+        }
+    }
+}

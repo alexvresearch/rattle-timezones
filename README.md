@@ -98,6 +98,7 @@ Err(Skipped)
 | [reschedule.rt](examples/reschedule.rt) | Preview changed shifts under new zone rules and replay rollback (`main`) |
 | [audit.rt](examples/audit.rt) | Trace the last two clock changes before a report (`main`) |
 | [rules.rt](examples/rules.rt) | A zone from a rule, and its next changes |
+| [Standalone sales report](docs/sales.md) | Run a report with Time Zones alone and compare it to the same report in SQL (`main`) |
 | [Sales by local date](docs/query.md) | Group orders with [Query](https://github.com/alexvresearch/rattle-query) across skipped and repeated hours (`main`) |
 | [dataframe](examples/dataframe/main.rt) | A column of a [DataFrame](https://github.com/alexvresearch/rattle-dataframe) in local time |
 

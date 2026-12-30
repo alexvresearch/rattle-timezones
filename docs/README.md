@@ -2,7 +2,7 @@
 
 [Installation](install.md) · [API reference](../API.md) · [Roadmap](../ROADMAP.md)
 
-[Group sales by local date with Query](query.md) across a clock change.
+[Replay a standalone sales report](sales.md) or [group the same orders with Query](query.md) across a clock change.
 
 ## Two kinds of seconds
 
