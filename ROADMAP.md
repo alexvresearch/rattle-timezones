@@ -14,7 +14,7 @@ library covers.
 | Dates | Any 64-bit second, weekday, day of the year | Gregorian calendar for all years |
 | Text | ISO 8601 and RFC 3339 with whole seconds | No other patterns |
 
-## Unreleased on `main`
+## In 0.2.0
 
 [Fractional times](API.md#fractional-times-unreleased-on-main) support
 exact tick conversion and ordering for UTC instants and local readings.

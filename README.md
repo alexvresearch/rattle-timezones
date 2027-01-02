@@ -41,13 +41,15 @@ and conversions in both directions. All 372,080 checks agree. It does
 not compare the daylight flag. The tables can be [built again](CONTRIBUTING.md#a-new-release-of-the-database)
 from the IANA source, with the same bytes.
 
+[Version 0.2.0](CHANGELOG.md) includes the features marked as available on main.
+
 ## Quick start
 
 You need Docker with Linux x86-64 and AVX2. On Apple silicon it runs under
 translation. You can also [use a compiler that you built](docs/install.md#use-a-compiler-that-you-built).
 
 ```sh
-git clone --branch v0.1.1 https://github.com/alexvresearch/rattle-timezones.git
+git clone --branch v0.2.0 https://github.com/alexvresearch/rattle-timezones.git
 cd rattle-timezones
 ./run
 ```
@@ -96,7 +98,7 @@ Err(Skipped)
 | [ingest.rt](examples/ingest.rt) | Normalize microsecond timestamps with different offsets to UTC (`main`) |
 | [batch.rt](examples/batch.rt) | Convert a nullable Sydney order log across a clock change (`main`) |
 | [ticks.rt](examples/ticks.rt) | Convert nanosecond logs to Tokyo time and back (`main`) |
-| [monthly.rt](examples/monthly.rt) | Monthly appointments across a short month and a clock change (unreleased on `main`) |
+| [monthly.rt](examples/monthly.rt) | Monthly appointments across a short month and a clock change |
 | [meeting.rt](examples/meeting.rt) | One meeting on the clocks of four cities |
 | [repeated.rt](examples/repeated.rt) | A time that came twice, and how its offset tells which one |
 | [shifts.rt](examples/shifts.rt) | Page through two years of Sydney clock changes (`main`) |

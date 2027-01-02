@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased on `main`
+## 0.2.0
 
 The tests and examples of 0.1.1 build and pass unchanged.
 
